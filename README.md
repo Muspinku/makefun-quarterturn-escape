@@ -1,4 +1,4 @@
-# QUARTERTURN — gravity changes walls, every turn dims your sister's lamp
+# QUARTERTURN — gravity changes walls, every turn dims your sister Wren's lamp: seal IRON soft-leap or GLASS blazing-pump, take one tool, dump the sand or leap. 5 locks · 72 plans · 55,296 rooms.
 
 [![make.fun](https://make.fun/badge/best-escape-room-game-20261221-1600.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
 [![rank](https://make.fun/badge/best-escape-room-game-20261221-1600/Muspinku/makefun-quarterturn-escape/rank.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
@@ -63,6 +63,35 @@ proves each route's turn count is its minimum: the safe path can never
 beat four turns, and no route softlocks, even at zero pips. Eight feats
 (SANDBANKER, BLAZING, WINCHWRIGHT, CUSHION LEAP…) light up in the HUD
 as the run earns them and are kept forever.
+
+## Twin seals, one tool, a vault that remembers (72 plans)
+
+After the gravity drawer, before you turn to the scale wall, you commit
+two choices that cannot be unmade — the depth rail in the left panel
+prices every option and forecasts all three route families live:
+
+- **Seal IRON first** — every leap lands soft, even bare or dumped;
+  the price is a weaker pump (−1) and winch strain (−1 pip).
+- **Seal GLASS first** — the pump blazes (+2, no dump needed) and the
+  lens reads clean on any wall; the price is a bare leap and a seal
+  crack (−1 flicker) on the next turn.
+- **Refuse both (BARE)** — old prices, the best winch and dump-pump.
+- **Take ONE tool** from the drawer; the other two are lost for the
+  run: EMBER FLASK (+2 pips now, melts the cushion, pump −3),
+  IRON-SHOD BOOTS (free leap, pump −1, winch strain −1), or GLASS
+  PRISM (lens reads any wall grit-free, split −1 now, flare +1 on
+  the read). Carrying a tool out unused is its own feat.
+- **Legacy between runs** — how bright Wren's lamp was when you
+  climbed out changes the next vault: a blazing escape leaves an
+  EMBER GIFT (+1 pip, glass polished, no crack), a thread escape
+  leaves CRACKED GLASS (the glass seal is locked next run, visibly),
+  bright leaves STEADY HAND (prism splits no light), dark leaves a
+  spare flask. Six depth feats track the combinations.
+
+3 seals × 4 tool choices × 6 routes = **72 plans**, and the simulator
+plays every one over all 55,296 seeds (3,981,312 runs): all escape,
+final oil exactly matches the rail forecast on every seed, and no
+seal or tool dominates — each wins somewhere and pays somewhere.
 
 ## 55,296 seeded rooms that remember you
 

@@ -21,6 +21,7 @@
 // Escape is always possible — even in her dark — but the ending
 // remembers what you spent.
 import { decodeSeed, mod4 } from './seed.js';
+import { depthFlags, depthCushioned, depthLeapCost, sealPumpDelta, lensReadsClean, legacyFor, depthStoryClause, depthObjective } from './depth.js';
 
 export const WREN_OIL_START = 7;
 export const WREN_OIL_MAX = 8; // 7, or 8 when she brings a spare flask
@@ -47,12 +48,14 @@ export function createGameState(seed, runNumber = 1, memory = null) {
   // remembers the orientation you escaped at, and Wren remembers whether
   // you left her in the dark — if you did, she brings a spare flask.
   const spareFlask = Boolean(memory && memory.escapes > 0 && memory.lastEndingOil === 0);
+  const legacy = legacyFor(memory);
   return {
     seed: config.seed,
     config,
     run: runNumber,
     orientation: config.doorOrientation, // quarter-turns the vault starts at
-    wrenOil: WREN_OIL_START + (spareFlask ? 1 : 0),
+    wrenOil: Math.min(WREN_OIL_MAX, WREN_OIL_START + (spareFlask ? 1 : 0) + legacy.startOilDelta),
+    startOil: Math.min(WREN_OIL_MAX, WREN_OIL_START + (spareFlask ? 1 : 0) + legacy.startOilDelta),
     spareFlask,
     memoryOrientation: memory && memory.escapes > 0 ? memory.lastOrientation : null,
     rotations: 0,
@@ -87,6 +90,7 @@ export function createGameState(seed, runNumber = 1, memory = null) {
       keypadOk: false,
       doorOpen: false,       // lock 5: ceiling door (upside-down again)
       escaped: false,
+    depth: { seal: null, sealCracked: false, tool: null, toolUsed: false, toolArmed: false, cushionMelted: false, legacyId: legacy.id },
     },
     failedAttempts: 0,
     hintsUsed: 0,
@@ -119,18 +123,18 @@ export function atOrientation(state, target) {
 // Half the seeded rooms walk their chain clockwise, half counter — so
 // the same leap is cheap in one room and dear in its mirror.
 export function sandCushioned(state) {
-  return !state.flags.sandDumped && state.sandSide > 0;
+  return depthCushioned(state, !state.flags.sandDumped && state.sandSide > 0);
 }
 
 export function leapOilCost(state) {
-  return sandCushioned(state) ? LEAP_OIL_COST_CUSHIONED : LEAP_OIL_COST_BARE;
+  return depthLeapCost(state, LEAP_OIL_COST_CUSHIONED, LEAP_OIL_COST_BARE, !state.flags.sandDumped && state.sandSide > 0);
 }
 
 // What the scale pump will displace if you choose it now: two pips, or
 // four when the dumped sand rides the counterweight down with it —
 // gross, before the −1 flicker already paid at the dump.
 export function pumpPips(state) {
-  return SCALE_PUMP_PIPS + (state.flags.sandDumped ? SAND_DUMP_PUMP_BONUS : 0);
+  return Math.max(0, SCALE_PUMP_PIPS + (state.flags.sandDumped ? SAND_DUMP_PUMP_BONUS : 0) + sealPumpDelta(state));
 }
 
 // Grit on the lens: dumped sand coats it, so a charged lens reading off
@@ -139,6 +143,7 @@ export function pumpPips(state) {
 // lens wall anyway — beat the leap in every dumped-sand room.
 export function lensGritBurnsHere(state) {
   const f = state.flags;
+  if (lensReadsClean(state)) return false;
   return f.lensCharged && f.sandDumped && !f.lensBurned && !f.lensRead
     && !atOrientation(state, state.config.lensAt);
 }
@@ -243,6 +248,8 @@ export function storyLine(state) {
   if (f.lensBurned) clauses.push('grit burned off the lens');
   if (f.leapt) clauses.push(f.leapCushioned ? 'a leap onto sand' : 'a leap onto bare iron');
   if (f.winchHauled) clauses.push('the door hauled sideways');
+  const depthClause = depthStoryClause(state);
+  if (depthClause) clauses.push(depthClause);
   if (!clauses.length) return 'No decision yet — the sand and the oil both wait.';
   return `This run: ${clauses.join(' · ')}.`;
 }
@@ -277,6 +284,8 @@ export function objectiveFor(state) {
   if (!f.crankInstalled) return 'Objective: select the crank, then click the great ring to fit it.';
   if (!f.drawerOpen) return `Objective: ROTATE to the drawer wall (${turnInstruction(state, c.drawerAt)}) — gravity opens it.`;
   if (!f.tokenTaken) return 'Objective: take the iron token and Wren\'s note from the drawer.';
+  const depthObj = depthObjective(state);
+  if (depthObj) return depthObj;
   if (!f.scaleOpen) return `Objective: UPSIDE-DOWN (${turnInstruction(state, c.scaleAt)}) — decide the SAND (dump: flicker −1 now, pump +4, leap bare), then weigh + ROUTE the oil.`;
   if (!f.lensRead && f.lensCharged) {
     if (lensGritBurnsHere(state)) {

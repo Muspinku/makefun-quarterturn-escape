@@ -7,7 +7,7 @@
 // her — which changes the next run (spare flask, remembered wall).
 import {
   createGameState, addItem, endingLine, atOrientation, turnInstruction,
-  leapOilCost, sandCushioned, featsFor,
+  leapOilCost, sandCushioned, featsFor, WREN_OIL_MAX,
 } from './state.js';
 import {
   readChart, tryDialSequence, installCrank, rotateVault, takeDrawerLoot,
@@ -19,6 +19,7 @@ import { drawScene } from './render.js';
 import { attachInput, pickAt } from './input.js';
 import { ITEM_DEFS } from './inventory.js';
 import { DIAL_SYMBOLS, randomSeed } from './seed.js';
+import { chooseSeal, chooseTool, useTool, depthFeatsFor, depthFlags } from './depth.js';
 import * as sfx from './audio.js';
 
 const META_KEY = 'quarterturn-meta-v2';
@@ -28,7 +29,7 @@ const shotMode = params.get('shot');
 const META_DEFAULTS = {
   escapes: 0, scratches: 0, bestRotations: 0, bestTime: 0,
   lifetimeRotations: 0, lastOrientation: null, lastEndingOil: null,
-  brightestOil: null, darkestOil: null, feats: [],
+  brightestOil: null, darkestOil: null, feats: [], depthFeats: [], sealHistory: {}, toolHistory: {}, lastSeal: null, lastTool: null, legacyRuns: 0,
 };
 
 function loadMeta() {
@@ -48,7 +49,7 @@ const ctx = canvas.getContext('2d');
 const statusEl = document.getElementById('status');
 
 let meta = shotMode
-  ? { ...META_DEFAULTS, escapes: 2, scratches: 23, bestRotations: 4, bestTime: 131, lifetimeRotations: 23, lastOrientation: 2, lastEndingOil: 5, brightestOil: 5, darkestOil: 3, feats: ['bright-keeper', 'cushion-leap', 'winchwright'] }
+  ? { ...META_DEFAULTS, escapes: 2, scratches: 23, bestRotations: 4, bestTime: 131, lifetimeRotations: 23, lastOrientation: 2, lastEndingOil: 5, depthFeats: ['iron-first', 'prism-reader'], sealHistory: { iron: 1, glass: 1 }, toolHistory: { 'ember-flask': 1, 'glass-prism': 1 }, lastSeal: 'glass', lastTool: 'glass-prism', brightestOil: 5, darkestOil: 3, feats: ['bright-keeper', 'cushion-leap', 'winchwright'] }
   : loadMeta();
 let state;
 let view;
@@ -124,34 +125,22 @@ function startRun(seed, runNumber) {
 // chain walks clockwise (sand heaps under the ledge), token notch 2,
 // code 6918. Same geometry as the old teal staging, new skin on show.
 function stageShot(shot) {
+  // Legacy on show per frame: ember gift (cover + seal commit), steady
+  // hand (glass scale), cracked glass (bare ending — glass was locked).
+  meta.lastEndingOil = shot === '3' ? 5 : shot === '4' ? 2 : 6;
+  meta.brightestOil = 6;
   startRun(19012, 3);
   const f = state.flags;
-  if (shot === '1') {
-    f.clueSeen = true;
-    f.safeOpen = true;
-    addItem(state, 'crank-handle');
-    view.selectedItem = 'crank-handle';
-    state.message = 'CLUNK. The safe opens. Select the crank, fit the ring — every turn dims Wren\'s lamp.';
-  } else if (shot === '2') {
-    // COVER: the leap moment. Vault settling upside-down, the brass key
-    // huge on its ledge at centre frame with its price written under it,
-    // sand heaped beneath, Wren watching from the porthole, the ceiling
-    // door swung overhead-left, loose things still raining.
+  if (shot === '1' || shot === '2') {
+    Object.assign(depthFlags(state), { seal: 'iron', tool: 'ember-flask' });
     f.clueSeen = true; f.safeOpen = true; f.crankInstalled = true;
     f.drawerOpen = true; f.tokenTaken = true; f.noteTaken = true;
-    f.keyStage = 1;
     addItem(state, 'crank-handle'); addItem(state, 'iron-token'); addItem(state, 'wren-note');
-    state.orientation = 2; state.rotations = 2; state.wrenOil = 5;
-    state.sandSide = 1; state.lastTurnDir = 1;
-    // settled exactly upside-down: door wheel whole in frame, labels
-    // clear of the edges, the turn's CLANK still ringing in dust
-    view.angle = Math.PI; view.angleFrom = view.angle; view.angleTo = Math.PI;
-    view.angleStart = performance.now() - 620;
+    view.chestSlide = 1;
     view.juiceWord = 'CLANK!';
     view.juiceFrozen = 0.45;
-    view.chestSlide = 1;
+    view.freezePhysics = true; // hold the wow-moment mid-fall for the render
     view.loose = freshLooseObjects(true);
-    // rain around the hero, not over him: loose things hug the frame edges
     view.loose.forEach((item, i) => {
       const spots = [
         [392, 150], [452, 120], [820, 160], [852, 300], [392, 330], [856, 470],
@@ -159,11 +148,33 @@ function stageShot(shot) {
       ];
       [item.x, item.y] = spots[i % spots.length];
     });
-    view.freezePhysics = true; // hold the wow-moment mid-fall for the render
-    view.keyEntity = { x: 676, y: 330, vy: 0, ledge: true };
-    view.lampSwing = 0.55;
-    state.message = 'The key falls to a ledge. Leap for it (−1 pip, sand cushion) — or weigh the token and route the oil.';
+    if (shot === '1') {
+      // COVER: the leap moment. Vault settled upside-down, brass key
+      // huge on its ledge centre frame with its price under it, sand
+      // heaped beneath, Wren at the porthole, ceiling door overhead,
+      // depth rail burning IRON + EMBER under last run's EMBER GIFT.
+      f.keyStage = 1;
+      state.orientation = 2; state.rotations = 2; state.wrenOil = 6;
+      state.sandSide = 1; state.lastTurnDir = 1;
+      view.angle = Math.PI; view.angleFrom = view.angle; view.angleTo = Math.PI;
+      view.angleStart = performance.now() - 620;
+      view.keyEntity = { x: 676, y: 330, vy: 0, ledge: true };
+      view.lampSwing = 0.55;
+      state.message = 'Iron sealed, ember in hand: the key waits on its ledge. Leap soft (−1 pip) — or weigh the token.';
+    } else {
+      // THE COMMIT: one turn in, drawer wall down, seal + tool just
+      // chosen at the drawer — the other seal and tools already lost,
+      // forecast repriced, everything still falling from the CLANK.
+      state.orientation = 1; state.rotations = 1; state.wrenOil = 7;
+      state.sandSide = 1; state.lastTurnDir = 1;
+      view.angle = Math.PI / 2; view.angleFrom = view.angle; view.angleTo = view.angle;
+      view.angleStart = performance.now() - 620;
+      view.lampSwing = 0.4;
+      view.juiceX = 470; view.juiceY = 448; // clear of the safe label this wall
+      state.message = 'IRON SEAL first, EMBER FLASK taken. Glass and the other tools are lost — no unsealing.';
+    }
   } else if (shot === '3') {
+    Object.assign(depthFlags(state), { seal: 'glass', sealCracked: true, tool: 'glass-prism' });
     // THE DECISION: counterweight scale panel, notch armed, both oil
     // routes priced on the brass, sand gauge and Wren's pips in frame.
     f.clueSeen = true; f.safeOpen = true; f.crankInstalled = true;
@@ -180,6 +191,7 @@ function stageShot(shot) {
     view.selectedItem = 'iron-token';
     state.message = 'Weigh the token, then route the oil: pump it to Wren, or keep it and leap.';
   } else if (shot === '4') {
+    Object.assign(depthFlags(state), { seal: 'bare', tool: 'glass-prism', toolUsed: true });
     // THE KEPT-OIL ENDING: winch hauls the door open sideways on the
     // lens wall, daylight shaft pouring down the centre of the room,
     // three turns spent, flicker paid, Wren's lamp at three pips.
@@ -276,6 +288,13 @@ function doEscape() {
     meta.brightestOil = meta.brightestOil === null ? state.wrenOil : Math.max(meta.brightestOil, state.wrenOil);
     meta.darkestOil = meta.darkestOil === null ? state.wrenOil : Math.min(meta.darkestOil, state.wrenOil);
     meta.feats = [...new Set([...(meta.feats || []), ...featsFor(state)])];
+    meta.depthFeats = [...new Set([...(meta.depthFeats || []), ...depthFeatsFor(state)])];
+    const depth = depthFlags(state);
+    meta.lastSeal = depth.seal;
+    meta.lastTool = depth.tool;
+    if (depth.seal) meta.sealHistory = { ...(meta.sealHistory || {}), [depth.seal]: ((meta.sealHistory || {})[depth.seal] || 0) + 1 };
+    if (depth.tool) meta.toolHistory = { ...(meta.toolHistory || {}), [depth.tool]: ((meta.toolHistory || {})[depth.tool] || 0) + 1 };
+    meta.legacyRuns = (meta.legacyRuns || 0) + 1;
     const seconds = Math.floor(state.elapsedMs / 1000);
     if (!meta.bestRotations || state.rotations < meta.bestRotations) meta.bestRotations = state.rotations;
     if (!meta.bestTime || seconds < meta.bestTime) meta.bestTime = seconds;
@@ -295,6 +314,24 @@ function onAction(id) {
   if (id === 'hint') {
     if (hintUnlocked(state)) { state.hintsUsed += 1; say(hintFor(state)); sfx.playChime(); }
     else { say('The room is still talking. Explore a little — hints come once it stalls.'); sfx.playClick(); }
+    return;
+  }
+  if (id.startsWith('seal:')) {
+    const result = chooseSeal(state, id.slice(5));
+    say(result.message);
+    if (result.ok) { sfx.playClunk(); burst(165, 400, '#e9c46a', 30); shakeAndFlash('good'); } else sfx.playError();
+    return;
+  }
+  if (id === 'tool:use') {
+    const result = useTool(state, WREN_OIL_MAX);
+    say(result.message);
+    if (result.ok) { sfx.playChime(); burst(165, 436, '#ffe9a8', 30); } else sfx.playError();
+    return;
+  }
+  if (id.startsWith('tool:')) {
+    const result = chooseTool(state, id.slice(5));
+    say(result.message);
+    if (result.ok) { sfx.playPickup(); burst(165, 436, '#9fe8b8', 24); } else sfx.playError();
     return;
   }
   if (id.startsWith('item:')) {

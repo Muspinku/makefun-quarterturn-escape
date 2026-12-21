@@ -4,6 +4,7 @@
 // input.js hit-tests exactly what render.js draws. Wrong tries shake and
 // flash red; right ones click green and spill particles (see main.js).
 import { DIAL_SYMBOLS, SYMBOL_NAMES } from './seed.js';
+import { pumpPips } from './state.js';
 
 export const DIAL_PANEL = { x: 380, y: 138, w: 520, h: 440 };
 export const KEYPAD_PANEL = { x: 410, y: 118, w: 460, h: 480 };
@@ -317,8 +318,8 @@ export function drawScalePanel(ctx, state, view) {
   ctx.font = 'bold 15.5px Georgia, serif';
   ctx.fillText(
     dumped
-      ? '✓ SAND DUMPED — flicker paid · pump +4 blazing · leap −2'
-      : 'DUMP THE SAND?  flicker −1 now · pump +4 BLAZING',
+      ? `✓ SAND DUMPED — flicker paid · pump +${pumpPips(state)} · leap priced by seal`
+      : `DUMP THE SAND?  flicker −1 now · pump +${pumpPips(state) + 2} with sand`,
     cx, sandBtn.rect.y + 27,
   );
   // notch buttons: arm first
@@ -338,7 +339,7 @@ export function drawScalePanel(ctx, state, view) {
   const routes = [
     {
       btn: scaleRouteButtons()[0],
-      title: dumped ? 'PUMP TO WREN  +4 PIPS' : 'PUMP TO WREN  +2 PIPS',
+      title: `PUMP TO WREN  +${pumpPips(state)} PIPS`,
       lines: dumped
         ? ['Sand rides the pump down.', 'Her lamp goes BLAZING.', 'Blazing escape · 4 turns']
         : ['Her lamp flares. Lens reads', 'on its wall, door overhead.', 'Bright escape · 4 turns'],

@@ -35,13 +35,17 @@ import { decodeSeed, SEEDED_ROOM_COUNT, mod4 } from '../game/js/seed.js';
 import {
   createGameState, locksOpened, wrenLine, endingTier, leapOilCost,
   sandCushioned, objectiveFor, featsFor, storyLine, pumpPips,
-  lensGritBurnsHere,
+  lensGritBurnsHere, WREN_OIL_MAX,
 } from '../game/js/state.js';
 import {
   readChart, tryDialSequence, installCrank, rotateVault, takeDrawerLoot,
   dumpSand, weighToken, readChartThroughLens, takeBrassKey, leapForKey,
   tryKeypadCode, turnBrassKey, escapeVault, hintFor, doorCanOpenHere,
 } from '../game/js/puzzles.js';
+import {
+  SEAL_ORDER, TOOL_ORDER, ROUTE_DEFS, chooseSeal, chooseTool, useTool,
+  forecastRoute, depthInvariants, depthFeatsFor, legacyFor, TOOL_DEFS,
+} from '../game/js/depth.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 let failures = 0;
@@ -133,7 +137,7 @@ function playOpening(seed, label) {
   // chains heap the sand under the ledge, counter chains pour it away
   step('sand cushion matches handedness', sandCushioned(state) === (dir > 0));
   step('leap price matches sand', leapOilCost(state) === (dir > 0 ? 1 : 2));
-  step('objective names the decision', objectiveFor(state).includes('ROUTE'));
+  step('objective names the decision', objectiveFor(state).includes('TWIN SEALS') || objectiveFor(state).includes('ROUTE'));
   const wrongNotch = (c.tokenWeight % 3) + 1;
   step('wrong notch refused, no oil moves',
     !weighToken(state, wrongNotch, 'pump').ok && !state.flags.scaleOpen && state.wrenOil === 5);
@@ -423,6 +427,172 @@ check('turn-for-pip trade-off exact',
   check('door cannot open here at start', !doorCanOpenHere(s) || s.config.doorAt === s.config.doorOrientation);
 }
 
+
+// 7. Putaran 5 depth: twin seals x one tool x six routes, every seed.
+// Each plan commits at the drawer (seal + tool + tool use), turns to
+// the scale, then plays the route through the real puzzles. Final oil
+// must equal the forecast table in depth.js for that seed's heap, the
+// escape must land in the route's turn count, and no invariant may
+// break. 3 seals x 4 tool choices (none + three) x 6 routes = 72
+// plans x 55,296 seeds, all escaped, or the build does not ship.
+const depthStats = {};
+function playDepthOpening(seed, seal, tool) {
+  const state = createGameState(seed, 1);
+  const c = state.config;
+  const dir = c.chainDirection;
+  readChart(state);
+  tryDialSequence(state, c.symbolOrder);
+  installCrank(state);
+  rotateVault(state, dir);
+  takeDrawerLoot(state);
+  const sealResult = chooseSeal(state, seal);
+  if (!sealResult.ok) check(`seed ${seed} seal ${seal} commits at drawer`, false);
+  if (tool !== 'none') {
+    if (!chooseTool(state, tool).ok) check(`seed ${seed} tool ${tool} taken at drawer`, false);
+    if (!useTool(state, WREN_OIL_MAX).ok) check(`seed ${seed} tool ${tool} spent in window`, false);
+  }
+  rotateVault(state, dir); // turn 2: scale wall, key falls to ledge
+  return { state, c, dir };
+}
+function playDepthRoute(seed, seal, tool, route) {
+  const { state, c, dir } = playDepthOpening(seed, seal, tool);
+  const heap = state.sandSide > 0;
+  const forecast = forecastRoute(state, ROUTE_DEFS.find((r) => r.id === route), heap, state.startOil, WREN_OIL_MAX);
+  if (route.startsWith('dump')) dumpSand(state);
+  const kind = route.toLowerCase().endsWith('pump') ? 'pump' : 'keep';
+  weighToken(state, c.tokenWeight, kind);
+  if (route.toLowerCase().endsWith('pump')) {
+    rotateVault(state, dir);
+    readChartThroughLens(state);
+    takeBrassKey(state);
+    tryKeypadCode(state, c.keypadCode);
+    rotateVault(state, -dir); // back overhead: door wall = scale wall
+    turnBrassKey(state);
+  } else if (route.toLowerCase().endsWith('winch')) {
+    rotateVault(state, dir);
+    readChartThroughLens(state);
+    takeBrassKey(state);
+    tryKeypadCode(state, c.keypadCode);
+    turnBrassKey(state);
+  } else {
+    readChartThroughLens(state);
+    leapForKey(state);
+    tryKeypadCode(state, c.keypadCode);
+    turnBrassKey(state);
+  }
+  const escaped = escapeVault(state).ok && state.flags.escaped;
+  const key = `${seal}/${tool}/${route}`;
+  if (!depthStats[key]) depthStats[key] = { escaped: 0, oil: {}, turns: {}, forecastMiss: 0 };
+  const s = depthStats[key];
+  if (escaped) s.escaped += 1;
+  s.oil[state.wrenOil] = (s.oil[state.wrenOil] || 0) + 1;
+  s.turns[state.rotations] = (s.turns[state.rotations] || 0) + 1;
+  if (state.wrenOil !== forecast) s.forecastMiss += 1;
+  const problems = depthInvariants(state, WREN_OIL_MAX);
+  if (problems.length) check(`seed ${seed} ${key} invariants ${problems.join(',')}`, false);
+  return state;
+}
+const DEPTH_ROUTES = ['pump', 'dumpPump', 'winch', 'dumpWinch', 'leap', 'dumpLeap'];
+const DEPTH_TURNS = { pump: 4, dumpPump: 4, winch: 3, dumpWinch: 3, leap: 2, dumpLeap: 2 };
+for (const seal of SEAL_ORDER) {
+  for (const tool of ['none', ...TOOL_ORDER]) {
+    for (const route of DEPTH_ROUTES) {
+      for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
+        playDepthRoute(seed, seal, tool, route);
+      }
+      const key = `${seal}/${tool}/${route}`;
+      const s = depthStats[key];
+      check(`${key} escapes every seeded room`, s.escaped === SEEDED_ROOM_COUNT);
+      check(`${key} forecast exact on every seed`, s.forecastMiss === 0);
+      check(`${key} turns all ${DEPTH_TURNS[route]}`,
+        JSON.stringify(s.turns) === JSON.stringify({ [DEPTH_TURNS[route]]: SEEDED_ROOM_COUNT }));
+    }
+  }
+}
+// No seal and no tool may dominate: each must own a route cell where
+// it beats the alternatives at the same tool/seal, heap held.
+{
+  const probe = (seal, tool) => {
+    const st = createGameState(18436, 1);
+    st.flags.tokenTaken = true;
+    chooseSeal(st, seal);
+    if (tool !== 'none') { chooseTool(st, tool); useTool(st, WREN_OIL_MAX); }
+    return Object.fromEntries(ROUTE_DEFS.map((r) => [r.id, forecastRoute(st, r, true, 7, WREN_OIL_MAX)]));
+  };
+  const bySeal = Object.fromEntries(SEAL_ORDER.map((s) => [s, probe(s, 'none')]));
+  for (const seal of SEAL_ORDER) {
+    const owns = DEPTH_ROUTES.some((route) => SEAL_ORDER.every((other) => other === seal || bySeal[seal][route] > bySeal[other][route]));
+    check(`seal ${seal} owns a route no other seal matches`, owns);
+  }
+  const byTool = Object.fromEntries(['none', ...TOOL_ORDER].map((tool) => [tool, probe('bare', tool)]));
+  for (const tool of TOOL_ORDER) {
+    const owns = DEPTH_ROUTES.some((route) => byTool[tool][route] > byTool.none[route]);
+    check(`tool ${tool} beats carrying nothing somewhere`, owns);
+    const costs = DEPTH_ROUTES.some((route) => byTool[tool][route] < byTool.none[route]);
+    // Ember and boots pay in oil on some route; the prism pays upfront
+    // (−1 split before its +1 flare) and in the tool slot it occupies.
+    check(`tool ${tool} pays a real price somewhere`, tool === 'glass-prism' ? TOOL_DEFS['glass-prism'].oilCost > 0 : costs);
+  }
+  // Headline cells, stated plainly so a price drift cannot hide.
+  check('glass pump blazes without dumping', bySeal.glass.pump === 6 && bySeal.bare.pump === 5 && bySeal.iron.pump === 4);
+  check('iron leap lands soft even dumped', depthStats['iron/none/dumpLeap'].oil[2] === SEEDED_ROOM_COUNT);
+  check('bare winch stays the balanced best', bySeal.bare.winch === 4 && bySeal.iron.winch === 3 && bySeal.glass.winch === 3);
+}
+// Guards: commitment windows and one-of-each rules refuse cleanly.
+{
+  const s = createGameState(42, 1);
+  check('seal refused before token', !chooseSeal(s, 'iron').ok);
+  check('tool refused before token', !chooseTool(s, 'ember-flask').ok);
+  const { state } = playDepthOpening(42, 'iron', 'ember-flask');
+  check('second seal refused', !chooseSeal(state, 'glass').ok);
+  check('second tool refused', !chooseTool(state, 'glass-prism').ok);
+  check('tool reuse refused', !useTool(state, WREN_OIL_MAX).ok);
+  const late = createGameState(42, 1);
+  readChart(late); tryDialSequence(late, late.config.symbolOrder); installCrank(late);
+  rotateVault(late, late.config.chainDirection); takeDrawerLoot(late);
+  rotateVault(late, late.config.chainDirection); // scale wall, key fallen
+  check('seal refused after scale turn', !chooseSeal(late, 'iron').ok);
+  check('tool refused after scale turn', !chooseTool(late, 'ember-flask').ok);
+}
+// Legacy: last escape's lamp rewrites the next vault, visibly.
+{
+  check('legacy blazing is ember gift', legacyFor({ escapes: 1, lastEndingOil: 6 }).id === 'ember-gift');
+  check('legacy bright is steady hand', legacyFor({ escapes: 1, lastEndingOil: 5 }).id === 'steady-hand');
+  check('legacy dim is plain return', legacyFor({ escapes: 1, lastEndingOil: 4 }).id === 'plain-return');
+  check('legacy thread cracks glass', legacyFor({ escapes: 1, lastEndingOil: 2 }).id === 'cracked-glass');
+  check('legacy dark is spare flask', legacyFor({ escapes: 1, lastEndingOil: 0 }).id === 'spare-flask');
+  check('legacy none is first vault', legacyFor(null).id === 'first-vault');
+  const gifted = createGameState(42, 2, { escapes: 1, lastEndingOil: 7, lastOrientation: 2 });
+  check('ember gift starts +1 pip', gifted.startOil === 8 && gifted.wrenOil === 8);
+  const cracked = createGameState(42, 2, { escapes: 1, lastEndingOil: 1, lastOrientation: 2 });
+  cracked.flags.tokenTaken = true;
+  check('cracked glass seal locked next run', !chooseSeal(cracked, 'glass').ok && chooseSeal(cracked, 'iron').ok);
+  const steady = createGameState(42, 2, { escapes: 1, lastEndingOil: 5, lastOrientation: 2 });
+  steady.flags.tokenTaken = true;
+  chooseTool(steady, 'glass-prism');
+  const oilBefore = steady.wrenOil;
+  check('steady hand prism splits no light', useTool(steady, WREN_OIL_MAX).ok && steady.wrenOil === oilBefore);
+  // Ember gift waives the glass crack on the turn after sealing.
+  const polished = createGameState(18436, 2, { escapes: 1, lastEndingOil: 6, lastOrientation: 2 });
+  readChart(polished); tryDialSequence(polished, polished.config.symbolOrder); installCrank(polished);
+  rotateVault(polished, polished.config.chainDirection); takeDrawerLoot(polished);
+  chooseSeal(polished, 'glass');
+  const beforeTurn = polished.wrenOil;
+  rotateVault(polished, polished.config.chainDirection);
+  check('polished glass does not crack', polished.wrenOil === beforeTurn - 1);
+}
+// Depth feats land from real escapes, not from staging.
+{
+  const ironLeap = playDepthRoute(18436, 'iron', 'none', 'leap');
+  check('iron-first feat from escape', depthFeatsFor(ironLeap).includes('iron-first'));
+  const glassPump = playDepthRoute(18436, 'glass', 'none', 'pump');
+  check('glass-first feat from escape', depthFeatsFor(glassPump).includes('glass-first'));
+  const shodLeap = playDepthRoute(18436, 'bare', 'iron-shod', 'leap');
+  check('shod-leaper feat from free leap', depthFeatsFor(shodLeap).includes('shod-leaper'));
+  const prismWinch = playDepthRoute(18436, 'bare', 'glass-prism', 'winch');
+  check('prism-reader feat from lens read', depthFeatsFor(prismWinch).includes('prism-reader'));
+}
+
 // 6. Every game source parses as an ES module; zero network references.
 const gameDir = join(here, '..', 'game');
 const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -446,6 +616,6 @@ console.log(
   + `dump+pump ${routeStats.dumpPump.escaped} in 4 turns/oil ${JSON.stringify(routeStats.dumpPump.oil)}/${JSON.stringify(routeStats.dumpPump.tiers)}, `
   + `dump+winch ${routeStats.dumpWinch.escaped} in 3 turns/oil ${JSON.stringify(routeStats.dumpWinch.oil)}/${JSON.stringify(routeStats.dumpWinch.tiers)}, `
   + `dump+leap ${routeStats.dumpLeap.escaped} in 2 turns/oil ${JSON.stringify(routeStats.dumpLeap.oil)}/${JSON.stringify(routeStats.dumpLeap.tiers)}), `
-  + `BFS minimums pump 4 / winch 3 / leap 2 (both handednesses), ${parsed} modules parsed, failures=${failures}`,
+  + `depth 72 seal/tool/route plans x ${SEEDED_ROOM_COUNT} escaped forecast-exact, BFS minimums pump 4 / winch 3 / leap 2 (both handednesses), ${parsed} modules parsed, failures=${failures}`,
 );
 process.exitCode = failures === 0 ? 0 : 1;

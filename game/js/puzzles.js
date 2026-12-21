@@ -21,6 +21,7 @@ import {
   SAND_DUMP_FLICKER_PIPS,
   WREN_OIL_MAX,
 } from './state.js';
+import { sealCrackOnTurn, winchStrain, lensReadsClean } from './depth.js';
 import { SYMBOL_NAMES } from './seed.js';
 
 function fail(state, message) {
@@ -76,6 +77,7 @@ export function rotateVault(state, direction) {
     return fail(state, 'Nothing to crank with — the ring socket is empty.');
   }
   state.wrenOil = Math.max(0, state.wrenOil - 1);
+  const crackFlicker = sealCrackOnTurn(state);
   state.rotations += 1;
   state.orientation += direction;
   // Sand ballast pours to the trailing chamber: the room remembers which
@@ -103,6 +105,7 @@ export function rotateVault(state, direction) {
     ? 'The vault turns. The ceiling becomes your floor.'
     : 'The vault turns back. Loose things rain sideways.';
   if (events.length) message = `Gravity answers: ${events.join('; ')}.`;
+  if (crackFlicker) message += ' The GLASS SEAL cracks on the turn — her lamp flickers −1, as priced.';
   if (state.wrenOil === 2) message += ' Outside, Wren knocks twice — her lamp is dimming.';
   if (state.wrenOil === 0) message += ' Her lamp goes dark. She knocks, steady, so you can find the sound.';
   return succeed(state, message);
@@ -189,7 +192,7 @@ export function readChartThroughLens(state) {
   const f = state.flags;
   if (f.lensRead) return succeed(state, `Through the lens, under the symbols: ${state.config.keypadCode}.`);
   if (!f.lensTaken) return fail(state, 'Your bare eyes see only symbols. Something must bend the light.');
-  if (!f.lensCharged && !atOrientation(state, state.config.lensAt)) {
+  if (!f.lensCharged && !lensReadsClean(state) && !atOrientation(state, state.config.lensAt)) {
     return fail(state, `The porthole light misses the lens. On the lens wall (${turnInstruction(state, state.config.lensAt)}) it will fall straight through. (Kept oil would have charged it.)`);
   }
   const burns = lensGritBurnsHere(state);
@@ -199,6 +202,8 @@ export function readChartThroughLens(state) {
     state.wrenOil = Math.max(0, state.wrenOil - LENS_GRIT_BURN_PIPS);
     f.lensBurned = true;
   }
+  const prismFlare = state.flags.depth && state.flags.depth.toolUsed && state.flags.depth.tool === 'glass-prism';
+  if (prismFlare) state.wrenOil = Math.min(WREN_OIL_MAX, state.wrenOil + 1);
   f.lensRead = true;
   f.clueSeen = true;
   if (burns) {
@@ -276,9 +281,11 @@ export function turnBrassKey(state) {
   }
   f.doorOpen = true;
   f.winchHauled = !atOrientation(state, state.config.doorAt);
+  const strain = f.winchHauled ? Math.min(state.wrenOil, winchStrain(state)) : 0;
+  if (strain) state.wrenOil -= strain;
   return succeed(state, atOrientation(state, state.config.doorAt)
     ? 'The ceiling door rolls open overhead. Daylight falls in like water.'
-    : 'The charged winch groans and hauls the door open sideways, against gravity. Light spills across the wall.');
+    : `The charged winch groans and hauls the door open sideways, against gravity.${strain ? ` The strain drinks −${strain} pip from her lamp, as priced.` : ''} Light spills across the wall.`);
 }
 
 export function escapeVault(state, now = Date.now()) {

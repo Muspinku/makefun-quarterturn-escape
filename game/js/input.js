@@ -6,6 +6,7 @@ import { DIAL_PANEL, KEYPAD_PANEL, SCALE_PANEL, dialSymbolButtons, keypadButtons
 import { leapOilCost, sandCushioned } from './state.js';
 import { inventorySlotRect } from './inventory.js';
 import { UI_BUTTONS } from './render.js';
+import { depthButtons, SEAL_DEFS, TOOL_DEFS, depthFlags } from './depth.js';
 
 // What is under the cursor right now: { id, label } or null.
 export function pickAt(state, view, px, py) {
@@ -51,6 +52,21 @@ export function pickAt(state, view, px, py) {
       }
     }
     return null;
+  }
+  if (state.flags.tokenTaken) {
+    for (const btn of depthButtons()) {
+      if (pointInRect(px, py, btn.rect)) {
+        const d = depthFlags(state);
+        const def = btn.kind === 'seal' ? SEAL_DEFS[btn.key] : TOOL_DEFS[btn.key];
+        const chosenTool = btn.kind === 'tool' && d.tool === btn.key && !d.toolUsed;
+        return {
+          id: chosenTool ? 'tool:use' : btn.id,
+          label: chosenTool
+            ? `Use the ${def.name}: ${def.promise} — price: ${def.price}`
+            : `${def.name}: ${def.promise} — price: ${def.price}`,
+        };
+      }
+    }
   }
   for (const btn of [UI_BUTTONS.rotateLeft, UI_BUTTONS.rotateRight, UI_BUTTONS.hint, UI_BUTTONS.restart]) {
     if (pointInRect(px, py, btn.rect)) return { id: btn.id, label: btn.label };

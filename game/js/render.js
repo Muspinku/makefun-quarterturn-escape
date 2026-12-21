@@ -11,6 +11,7 @@ import {
   featsFor, FEAT_DEFS, pumpPips,
 } from './state.js';
 import { SYMBOL_NAMES, SEEDED_ROOM_COUNT } from './seed.js';
+import { DEPTH_RAIL, depthButtons, depthFlags, legacyDef, sealLocked, forecastLine, depthFeatsFor, DEPTH_FEAT_DEFS } from './depth.js';
 
 export const UI_BUTTONS = {
   rotateLeft: { id: 'rotate-left', rect: { x: 918, y: 150, w: 158, h: 64 }, label: '◀ ROTATE' },
@@ -178,6 +179,70 @@ function drawTopHud(ctx, state) {
   ctx.fillText(`RUN ${state.run} · SEED ${state.seed}   LOCKS ${locks}/5 ${'★'.repeat(locks)}${'·'.repeat(5 - locks)}   WREN'S LAMP ${'●'.repeat(state.wrenOil)}${'○'.repeat(Math.max(0, 8 - state.wrenOil))}   TURNS ${state.rotations}   ${formatClock(elapsedSeconds(state))}`, 1246, 46);
 }
 
+
+// Putaran 5 depth rail: twin seals + one tool, where the star chart
+// stood once the dial is spent. Every button shows its price; chosen
+// commitments burn gold, refused options stay visible as lost, and
+// the forecast line re-prices the three route families live.
+function drawDepthRail(ctx, state, meta) {
+  const d = depthFlags(state);
+  const legacy = legacyDef(state);
+  ctx.fillStyle = 'rgba(7,24,30,0.88)';
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 2;
+  roundRect(ctx, DEPTH_RAIL.x, DEPTH_RAIL.y, DEPTH_RAIL.w, DEPTH_RAIL.h, 12); ctx.fill(); ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 13.5px Georgia, serif';
+  ctx.fillText('TWIN SEALS · ONE TOOL', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + 20);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#ffb27a';
+  ctx.font = 'bold 10px Georgia, serif';
+  ctx.fillText(legacy.name, DEPTH_RAIL.x + DEPTH_RAIL.w - 8, DEPTH_RAIL.y + 20);
+  ctx.textAlign = 'center';
+  const sealSub = { iron: 'soft leap', glass: 'pump +2', bare: 'old prices' };
+  const toolSub = { 'ember-flask': '+2 · pump −3', 'iron-shod': 'free leap', 'glass-prism': 'lens clean' };
+  for (const btn of depthButtons()) {
+    const isSeal = btn.kind === 'seal';
+    const chosen = isSeal ? d.seal === btn.key : d.tool === btn.key;
+    const locked = isSeal && sealLocked(state, btn.key) && !chosen;
+    const lost = isSeal ? Boolean(d.seal && !chosen) : Boolean(d.tool && !chosen);
+    const spent = !isSeal && chosen && d.toolUsed;
+    ctx.fillStyle = chosen ? '#7a5210' : locked ? '#4a1f1f' : lost ? 'rgba(20,40,48,0.65)' : TEAL_DARK;
+    ctx.strokeStyle = chosen ? '#ffe9a8' : locked ? '#e07a5f' : lost ? '#3d5a63' : BRASS;
+    ctx.lineWidth = chosen ? 2.5 : 1.5;
+    roundRect(ctx, btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = chosen ? '#ffe9a8' : locked ? '#ffb4a2' : lost ? '#7d969d' : INK;
+    ctx.font = 'bold 13px Georgia, serif';
+    ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + 14);
+    ctx.font = 'italic 10px Georgia, serif';
+    ctx.fillStyle = chosen ? '#f4ead5' : MIST;
+    const sub = locked ? 'LOCKED · cracked'
+      : spent ? (d.toolArmed ? 'ARMED' : 'SPENT')
+      : chosen && !isSeal ? 'click: use it'
+      : isSeal ? sealSub[btn.key] : toolSub[btn.key];
+    ctx.fillText(sub, btn.rect.x + btn.rect.w / 2, btn.rect.y + 26);
+  }
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffe9a8';
+  ctx.font = 'bold 11.5px Georgia, serif';
+  const fitForecast = (text) => {
+    let size = 11.5;
+    ctx.font = `bold ${size}px Georgia, serif`;
+    while (ctx.measureText(text).width > DEPTH_RAIL.w - 14 && size > 8.5) {
+      size -= 0.5;
+      ctx.font = `bold ${size}px Georgia, serif`;
+    }
+    return text;
+  };
+  const heap = !state.flags.sandDumped && state.sandSide > 0;
+  const line = state.flags.lensRead
+    ? `lens-read code: ${state.config.keypadCode} · ${forecastLine(state, heap, state.startOil || 7, 8)}`
+    : (d.seal || d.tool)
+      ? `forecast: ${forecastLine(state, heap, state.startOil || 7, 8)}`
+      : 'seal + tool re-price every route — commit before the scale turn';
+  ctx.fillText(fitForecast(line), DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 6);
+}
+
 function drawLeftPanel(ctx, state, meta) {
   panelBox(ctx, 16, 74, 298, 552);
   ctx.textAlign = 'left';
@@ -208,10 +273,11 @@ function drawLeftPanel(ctx, state, meta) {
     ctx.font = 'italic 14px Georgia, serif';
     ctx.fillText(note, 74, y + 34);
   });
+  if (f.tokenTaken) drawDepthRail(ctx, state, meta);
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 17px Georgia, serif';
-  ctx.fillText('STAR CHART', 36, 374);
-  if (f.clueSeen) {
+  if (!f.tokenTaken) ctx.fillText('STAR CHART', 36, 374);
+  if (f.clueSeen && !f.tokenTaken) {
     state.config.symbolOrder.forEach((symbol, i) => {
       const x = 52 + i * 62;
       ctx.fillStyle = TEAL_DARK;
@@ -223,25 +289,25 @@ function drawLeftPanel(ctx, state, meta) {
       ctx.textAlign = 'left';
       if (i < 3) { ctx.fillStyle = GOLD; ctx.font = 'bold 18px Georgia, serif'; ctx.fillText('›', x + 30, 412); }
     });
-  } else {
+  } else if (!f.tokenTaken) {
     ctx.fillStyle = MIST;
     ctx.font = 'italic 15.5px Georgia, serif';
     wrapText(ctx, 'A framed chart hides in plain sight somewhere on these walls. Click it.', 36, 398, 258, 21, 3);
   }
-  if (f.lensRead) {
+  if (f.lensRead && !f.tokenTaken) {
     ctx.fillStyle = '#ffe9a8';
     ctx.font = 'bold 15px Georgia, serif';
     ctx.fillText(`lens-read code: ${state.config.keypadCode}`, 36, 452);
   }
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 17px Georgia, serif';
-  ctx.fillText('OBJECTIVE', 36, 478);
+  ctx.fillText('OBJECTIVE', 36, 490);
   ctx.fillStyle = INK;
-  ctx.font = '16.5px Georgia, serif';
-  wrapText(ctx, objectiveFor(state).replace('Objective: ', ''), 36, 500, 260, 21, 3);
+  ctx.font = '15.5px Georgia, serif';
+  wrapText(ctx, objectiveFor(state).replace('Objective: ', ''), 36, 508, 260, 18, 3);
   ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'italic 15.5px Georgia, serif';
-  wrapText(ctx, state.message, 36, 560, 260, 19, 2);
+  ctx.font = 'italic 14.5px Georgia, serif';
+  wrapText(ctx, state.message, 36, 564, 260, 17, 2);
   ctx.fillStyle = MIST;
   ctx.font = '14.5px Georgia, serif';
   ctx.fillText(`Escapes ${meta.escapes} · scratches ${meta.scratches} · lifetime turns ${meta.lifetimeRotations || 0}`, 36, 618);
@@ -341,9 +407,11 @@ function drawRightPanel(ctx, state, view, meta) {
   const earnedNow = featsFor(state);
   const earnedEver = new Set([...(meta.feats || []), ...earnedNow]);
   ctx.fillStyle = GOLD; ctx.font = 'bold 14px Georgia, serif';
-  ctx.fillText(`FEATS ${earnedEver.size}/${FEAT_DEFS.length}`, 918, 540);
+  ctx.fillText(`FEATS ${earnedEver.size}/${FEAT_DEFS.length} · DEPTH ${new Set([...(meta.depthFeats||[]),...depthFeatsFor(state)]).size}/${DEPTH_FEAT_DEFS.length}`, 918, 540);
   ctx.fillStyle = MIST; ctx.font = 'italic 12.5px Georgia, serif';
-  ctx.fillText(state.config.theme.name, 1030, 540);
+  ctx.textAlign = 'right';
+  ctx.fillText(state.config.theme.name, 1246, 540);
+  ctx.textAlign = 'left';
   FEAT_DEFS.forEach((feat, i) => {
     const fx = 918 + (i % 4) * 84;
     const fy = 547 + Math.floor(i / 4) * 24;
@@ -1257,7 +1325,7 @@ function drawVault(ctx, state, view, meta) {
   const juiceWordT = view.juiceFrozen ?? (view.juiceWord ? (view.time - view.juiceAt) / 900 : 1);
   if (view.juiceWord && juiceWordT < 1) {
     ctx.save();
-    ctx.translate(ROOM.x + 86, ROOM.y + 122);
+    ctx.translate(view.juiceX ?? ROOM.x + 86, view.juiceY ?? ROOM.y + 122);
     ctx.rotate(-0.09);
     ctx.font = 'bold 30px Georgia, serif';
     ctx.textAlign = 'center';
