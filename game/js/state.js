@@ -93,7 +93,7 @@ export function createGameState(seed, runNumber = 1, memory = null) {
       keypadOk: false,
       doorOpen: false,       // lock 5: ceiling door (upside-down again)
       escaped: false,
-    depth: { seal: null, sealCracked: false, tool: null, toolUsed: false, toolArmed: false, cushionMelted: false, legacyId: legacy.id },
+    depth: { seal: null, sealCracked: false, tool: null, toolUsed: false, toolArmed: false, cushionMelted: false, knocked: false, knockShutter: false, knockWindowClosed: false, legacyId: legacy.id },
     },
     failedAttempts: 0,
     hintsUsed: 0,
@@ -156,18 +156,18 @@ export function routeLabel(state) {
   const f = state.flags;
   if (!f.scaleOpen) {
     return f.sandDumped
-      ? 'SAND DUMPED · flicker −1 paid, pump +4 blazing, leap bare −2'
+      ? `SAND DUMPED · flicker −1 paid, pump +${pumpPips(state)}, leap bare −2`
       : 'undecided — sand first, then the scale';
   }
   const turns = routeTurns(state.config.theme);
   if (f.oilRoute === 'pump') {
     return f.sandDumped
-      ? `SAND DUMPED + PUMPED · blazing ${turns.pump}-turn escape`
-      : `PUMPED TO WREN · bright ${turns.pump}-turn escape`;
+      ? `DUMPED + PUMPED · blazing, ${turns.pump} turns`
+      : `PUMPED TO WREN · bright, ${turns.pump} turns`;
   }
   return f.sandDumped
-    ? `SAND DUMPED + OIL KEPT · winch (${turns.winch}) beats the bare leap`
-    : `KEPT THE OIL · lens + winch charged, leap in ${turns.leap}`;
+    ? `DUMPED + KEPT · winch beats bare leap`
+    : `KEPT THE OIL · leap in ${turns.leap} or winch`;
 }
 
 // Feats earned this run, derived from what actually happened — shown as
@@ -265,7 +265,9 @@ export function endingLine(state) {
   const winch = f.winchHauled ? ' The winch hauled the door sideways, groaning.' : '';
   switch (endingTier(state)) {
     case 'blazing':
-      return `You turned her world ${turns} times, spent the sand, and pumped her lamp blazing. Wren is laughing in the light you bought her.`;
+      return f.oilRoute === 'pump'
+        ? `You turned her world ${turns} times, spent the sand, and pumped her lamp blazing. Wren is laughing in the light you bought her.`
+        : `You turned her world ${turns} times and kept the oil — and her lamp is blazing anyway. She answered, and it was enough.`;
     case 'bright':
       return `You turned her world ${turns} times and pumped her light back. Her lamp never faltered. Wren is still humming.`;
     case 'dim':
@@ -290,7 +292,7 @@ export function objectiveFor(state) {
   if (!f.tokenTaken) return 'Objective: take the iron token and Wren\'s note from the drawer.';
   const depthObj = depthObjective(state);
   if (depthObj) return depthObj;
-  if (!f.scaleOpen) return `Objective: scale wall (${turnInstruction(state, c.scaleAt)}): SAND? dump −1, pump +4 — then weigh + ROUTE oil.`;
+  if (!f.scaleOpen) return `Objective: scale wall (${turnInstruction(state, c.scaleAt)}): SAND? dump −1, pump +${pumpPips(state) + 2} — then weigh + ROUTE oil.`;
   if (!f.lensRead && f.lensCharged) {
     if (lensGritBurnsHere(state)) {
       return 'Objective: grit on the lens — BURN 1 pip here, or turn to the lens wall, washed free.';

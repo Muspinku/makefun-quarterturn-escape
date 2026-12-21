@@ -44,7 +44,7 @@ import {
 } from '../game/js/puzzles.js';
 import {
   SEAL_ORDER, TOOL_ORDER, ROUTE_DEFS, chooseSeal, chooseTool, useTool,
-  forecastRoute, depthInvariants, depthFeatsFor, legacyFor, TOOL_DEFS,
+  forecastRoute, depthInvariants, depthFeatsFor, legacyFor, TOOL_DEFS, knockForWren,
 } from '../game/js/depth.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -454,15 +454,16 @@ check('turn-for-pip trade-off exact',
 }
 
 
-// 7. Putaran 5 depth: twin seals x one tool x six routes, every seed.
-// Each plan commits at the drawer (seal + tool + tool use), turns to
-// the scale, then plays the route through the real puzzles. Final oil
-// must equal the forecast table in depth.js for that seed's heap, the
-// escape must land in the route's turn count, and no invariant may
-// break. 3 seals x 4 tool choices (none + three) x 6 routes = 72
-// plans x 55,296 seeds, all escaped, or the build does not ship.
+// 7. Depth: twin seals x one tool x six routes x knock-or-not, every
+// seed. Each plan commits at the drawer (seal + tool + tool use +
+// optional answering knock), turns to the scale, then plays the route
+// through the real puzzles. Final oil must equal the forecast table
+// in depth.js for that seed's heap, the escape must land in the
+// route's turn count, and no invariant may break. 3 seals x 4 tool
+// choices (none + three) x 6 routes x 2 knock choices = 144 plans
+// x 55,296 seeds, all escaped, or the build does not ship.
 const depthStats = {};
-function playDepthOpening(seed, seal, tool) {
+function playDepthOpening(seed, seal, tool, knock = false) {
   const state = createGameState(seed, 1);
   const c = state.config;
   const dir = c.chainDirection;
@@ -477,11 +478,12 @@ function playDepthOpening(seed, seal, tool) {
     if (!chooseTool(state, tool).ok) check(`seed ${seed} tool ${tool} taken at drawer`, false);
     if (!useTool(state, WREN_OIL_MAX).ok) check(`seed ${seed} tool ${tool} spent in window`, false);
   }
+  if (knock && !knockForWren(state, WREN_OIL_MAX).ok) check(`seed ${seed} knock answered at drawer`, false);
   while (((state.orientation % 4) + 4) % 4 !== c.scaleAt) rotateVault(state, dir); // scale wall, key falls
   return { state, c, dir };
 }
-function playDepthRoute(seed, seal, tool, route) {
-  const { state, c, dir } = playDepthOpening(seed, seal, tool);
+function playDepthRoute(seed, seal, tool, route, knock = false) {
+  const { state, c, dir } = playDepthOpening(seed, seal, tool, knock);
   const heap = state.sandSide > 0;
   const forecast = forecastRoute(state, ROUTE_DEFS.find((r) => r.id === route), heap, state.startOil, WREN_OIL_MAX);
   if (route.startsWith('dump')) dumpSand(state);
@@ -507,7 +509,7 @@ function playDepthRoute(seed, seal, tool, route) {
     turnBrassKey(state);
   }
   const escaped = escapeVault(state).ok && state.flags.escaped;
-  const key = `${seal}/${tool}/${route}`;
+  const key = `${seal}/${tool}/${route}${knock ? '/knock' : ''}`;
   if (!depthStats[key]) depthStats[key] = { escaped: 0, oil: {}, turns: {}, forecastMiss: 0 };
   const s = depthStats[key];
   if (escaped) s.escaped += 1;
@@ -523,17 +525,69 @@ const DEPTH_TURNS = { pump: 4, dumpPump: 4, winch: 3, dumpWinch: 3, leap: 2, dum
 for (const seal of SEAL_ORDER) {
   for (const tool of ['none', ...TOOL_ORDER]) {
     for (const route of DEPTH_ROUTES) {
+     for (const knock of [false, true]) {
       for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
-        playDepthRoute(seed, seal, tool, route);
+        playDepthRoute(seed, seal, tool, route, knock);
       }
-      const key = `${seal}/${tool}/${route}`;
+
+      const key = `${seal}/${tool}/${route}${knock ? '/knock' : ''}`;
       const s = depthStats[key];
       check(`${key} escapes every seeded room`, s.escaped === SEEDED_ROOM_COUNT);
       check(`${key} forecast exact on every seed`, s.forecastMiss === 0);
       check(`${key} turns split classic/long`,
         JSON.stringify(s.turns) === JSON.stringify({ [DEPTH_TURNS[route]]: SEEDED_ROOM_COUNT / 2, [DEPTH_TURNS[route] + 1]: SEEDED_ROOM_COUNT / 2 }));
+     }
     }
   }
+}
+// The answering knock must flip route families, never dominate:
+// classic winch gains exactly 1, long winch breaks even (her pour
+// hits the cap), pump loses 1 classic / 2 long, and across the whole
+// seal x tool x route matrix the knock delta takes both signs.
+{
+  check('knock winch oil splits classic 5 / long 4',
+    JSON.stringify(depthStats['bare/none/winch/knock'].oil) === JSON.stringify({ 4: 27648, 5: 27648 }));
+  check('knock pump oil splits classic 4 / long 3',
+    JSON.stringify(depthStats['bare/none/pump/knock'].oil) === JSON.stringify({ 3: 27648, 4: 27648 }));
+  const probeKnock = (seed, seal, tool, knock) => {
+    const st = createGameState(seed, 1);
+    st.flags.tokenTaken = true;
+    chooseSeal(st, seal);
+    if (tool !== 'none') { chooseTool(st, tool); useTool(st, WREN_OIL_MAX); }
+    if (knock) knockForWren(st, WREN_OIL_MAX);
+    return Object.fromEntries(ROUTE_DEFS.map((r) => [r.id, forecastRoute(st, r, true, st.startOil, WREN_OIL_MAX)]));
+  };
+  let knockWins = 0; let knockLoses = 0; let knockMaxDelta = -99;
+  for (const seed of [18436, 18437]) {
+    for (const seal of SEAL_ORDER) {
+      for (const tool of ['none', ...TOOL_ORDER]) {
+        const plain = probeKnock(seed, seal, tool, false);
+        const knocked = probeKnock(seed, seal, tool, true);
+        for (const route of DEPTH_ROUTES) {
+          const delta = knocked[route] - plain[route];
+          if (delta > 0) knockWins += 1;
+          if (delta < 0) knockLoses += 1;
+          knockMaxDelta = Math.max(knockMaxDelta, delta);
+          check(`knock delta bounded ${seed} ${seal}/${tool}/${route}`, delta >= -3 && delta <= 1);
+        }
+      }
+    }
+  }
+  check('knock wins somewhere and loses somewhere (no dominance)', knockWins > 0 && knockLoses > knockWins);
+  check('knock best delta is exactly +1 pip', knockMaxDelta === 1);
+  const classicWinch = probeKnock(18436, 'bare', 'none', true).winch - probeKnock(18436, 'bare', 'none', false).winch;
+  const longWinch = probeKnock(18437, 'bare', 'none', true).winch - probeKnock(18437, 'bare', 'none', false).winch;
+  check('knock winch +1 classic, 0 long (cap bites)', classicWinch === 1 && longWinch === 0);
+  // Guards: knock refused before token, twice, and after turning away.
+  const early = createGameState(42, 1);
+  check('knock refused before token', !knockForWren(early, WREN_OIL_MAX).ok);
+  const { state: knockedState } = playDepthOpening(42, 'bare', 'none', true);
+  check('second knock refused', !knockForWren(knockedState, WREN_OIL_MAX).ok);
+  const { state: lateKnock } = playDepthOpening(42, 'bare', 'none', false);
+  check('knock refused after turning away from drawer', !knockForWren(lateKnock, WREN_OIL_MAX).ok);
+  const knockEscape = playDepthRoute(18436, 'bare', 'none', 'winch', true);
+  check('answered-knock feat from escape', depthFeatsFor(knockEscape).includes('answered-knock')
+    && knockEscape.flags.escaped && knockEscape.wrenOil === 5);
 }
 // No seal and no tool may dominate: each must own a route cell where
 // it beats the alternatives at the same tool/seal, heap held.
@@ -668,6 +722,6 @@ console.log(
   + `dump+pump ${routeStats.dumpPump.escaped} turns ${JSON.stringify(routeStats.dumpPump.rotations)}/oil ${JSON.stringify(routeStats.dumpPump.oil)}/${JSON.stringify(routeStats.dumpPump.tiers)}, `
   + `dump+winch ${routeStats.dumpWinch.escaped} turns ${JSON.stringify(routeStats.dumpWinch.rotations)}/oil ${JSON.stringify(routeStats.dumpWinch.oil)}/${JSON.stringify(routeStats.dumpWinch.tiers)}, `
   + `dump+leap ${routeStats.dumpLeap.escaped} turns ${JSON.stringify(routeStats.dumpLeap.rotations)}/oil ${JSON.stringify(routeStats.dumpLeap.oil)}/${JSON.stringify(routeStats.dumpLeap.tiers)}), `
-  + `depth 72 seal/tool/route plans x ${SEEDED_ROOM_COUNT} escaped forecast-exact, theme lock orders classic 27648 (4/3/2 turns) + long 27648 (5/4/3, lens wall before scale, +1 start pip), BFS minimums per order, ${parsed} modules parsed, failures=${failures}`,
+  + `depth 144 seal/tool/route/knock plans x ${SEEDED_ROOM_COUNT} escaped forecast-exact (knock flips pump -1/-2 vs winch +1/0 classic/long, no dominance), theme lock orders classic 27648 (4/3/2 turns) + long 27648 (5/4/3, lens wall before scale, +1 start pip), BFS minimums per order, ${parsed} modules parsed, failures=${failures}`,
 );
 process.exitCode = failures === 0 ? 0 : 1;

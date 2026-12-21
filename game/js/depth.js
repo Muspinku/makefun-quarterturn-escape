@@ -36,6 +36,22 @@
 //    The rail in the left panel shows the legacy you are playing
 //    under, so the consequence is readable in every screenshot.
 //
+// 4. THE ANSWERING KNOCK (R7) — dump commits you to the pump; the
+//    knock commits you the other way. Once, at the drawer, before you
+//    turn away, you may knock on the porthole: Wren answers by pouring
+//    her reserve back, +2 pips now. The prices interlock with every
+//    other system: she shutters the lamp to pour, so the next turn
+//    dims double; the reservoir she drew from is the pump's, so the
+//    pump displaces 2 less; and the knock shakes the ledge sand
+//    loose, so the leap cushion is scattered whatever seal packed it.
+//    Net: pump routes lose 1 pip (2 in a long-order room, where the
+//    +1 start pip means her pour hits the cap), winch routes gain 1
+//    in a classic room and break even long, the leap gains only when
+//    its cushion was already gone or the boots make it free. Ember
+//    spent first wastes the pour against the cap. No route family
+//    wants the knock always; keep-oil routes want it, pump routes
+//    refuse it — a second commitment axis, priced in her light.
+//
 // Everything here is pure logic over the state object: no DOM, no
 // network, no randomness. tools/simulate.mjs plays every seal × tool
 // × route over all 55,296 seeds and checks the forecast table below
@@ -211,6 +227,9 @@ export function depthFlags(state) {
       toolUsed: false,
       toolArmed: false,
       cushionMelted: false,
+      knocked: false,
+      knockShutter: false,
+      knockWindowClosed: false,
       legacyId: 'first-vault',
     };
   }
@@ -322,6 +341,52 @@ export function useTool(state, oilMax) {
   };
 }
 
+// The answering knock: once, at the drawer, before turning away.
+// She pours +2 back; the shutter, the drawn-down pump and the
+// scattered cushion are priced in sealPumpDelta / depthCushioned /
+// knockShutterOnTurn below, so forecast and puzzles cannot drift.
+export function knockAvailable(state) {
+  const f = state.flags;
+  const d = depthFlags(state);
+  return Boolean(f.tokenTaken && !d.knocked && !d.knockWindowClosed
+    && !f.scaleOpen && !f.escaped);
+}
+
+export function knockForWren(state, oilMax) {
+  const f = state.flags;
+  const d = depthFlags(state);
+  if (!f.tokenTaken) return { ok: false, message: 'Knock later — first the drawer, the token, her note. Knock informed.' };
+  if (d.knocked) return { ok: false, message: 'She already answered once. The reserve is poured; there is no second knock.' };
+  if (d.knockWindowClosed || f.scaleOpen) return { ok: false, message: 'Too late to knock: you turned away from the drawer. She only answers while you stand at her wall.' };
+  if (f.escaped) return { ok: false, message: 'You are already out. Knock on her shoulder instead.' };
+  d.knocked = true;
+  d.knockShutter = true;
+  const before = state.wrenOil;
+  state.wrenOil = Math.min(oilMax, state.wrenOil + 2);
+  const gained = state.wrenOil - before;
+  return {
+    ok: true,
+    gained,
+    message: `KNOCK. KNOCK. Through the porthole, Wren answers: she shutters her lamp and pours her reserve back, +${gained} pip${gained === 1 ? '' : 's'} now. The prices, as written: the next turn dims double, the pump she drew from displaces 2 less, and the knock shook the ledge sand loose — no cushion. Keep-oil routes just got brighter; the pump just died.`,
+  };
+}
+
+// Called by the rotation: the shuttered lamp dims one extra pip on
+// the first turn after the knock, exactly once.
+export function knockShutterOnTurn(state) {
+  const d = depthFlags(state);
+  if (!d.knockShutter) return 0;
+  d.knockShutter = false;
+  const flicker = Math.min(state.wrenOil, 1);
+  state.wrenOil -= flicker;
+  return flicker;
+}
+
+// Turning away from the drawer closes the knock window for the run.
+export function closeKnockWindow(state) {
+  if (state.flags.tokenTaken) depthFlags(state).knockWindowClosed = true;
+}
+
 // ---- Prices: how seal + tool re-price the old routes -----------------
 
 export function sealPumpDelta(state) {
@@ -329,7 +394,8 @@ export function sealPumpDelta(state) {
   const d = depthFlags(state);
   const boots = d.toolArmed && d.tool === 'iron-shod' ? TOOL_DEFS['iron-shod'].pumpDelta : 0;
   const ember = d.toolUsed && d.tool === 'ember-flask' ? TOOL_DEFS['ember-flask'].pumpDelta : 0;
-  return (seal ? seal.pumpDelta : 0) + boots + ember;
+  const knock = d.knocked ? -2 : 0; // she already poured that oil back
+  return (seal ? seal.pumpDelta : 0) + boots + ember + knock;
 }
 
 // Cushion truth, in order: melted sand never cushions; iron packs the
@@ -338,6 +404,7 @@ export function sealPumpDelta(state) {
 export function depthCushioned(state, heapCushioned) {
   const d = depthFlags(state);
   if (d.cushionMelted) return false;
+  if (d.knocked) return false; // the knock shook the ledge sand loose
   const seal = sealDef(state);
   if (!seal) return heapCushioned;
   if (seal.cushion === 'always') return true;
@@ -406,16 +473,22 @@ export function forecastRoute(state, route, heapCushioned, startOil, oilMax) {
   let oil = cap(startOil - 1);
   if (tool && tool.id === 'ember-flask') oil = cap(oil + tool.oilGain);
   if (tool && tool.id === 'glass-prism') oil = cap(oil - (legacyDef(state).prismFree ? 0 : tool.oilCost));
+  // The knock, canonically at the drawer after the tool commits:
+  // +2 poured back (the cap bites in long-order / ember-gift rooms),
+  // then the shutter makes the next turn dim double.
+  const knocked = depthFlags(state).knocked;
+  if (knocked) oil = cap(oil + 2);
   // Long lock order: the lens wall stands before the scale wall, so the
   // chain turns one extra time to reach the scale (the theme's +1 start
   // pip is already inside startOil, paying for exactly this turn).
   if (state.config.theme.order === 'long') oil = cap(oil - 1);
+  if (knocked) oil = cap(oil - 1); // shutter: first turn after the knock dims double
   oil = cap(oil - 1);
   if (seal && seal.crackFlicker && !legacyDef(state).crackWaived) oil = cap(oil - seal.crackFlicker);
   if (route.dumped) oil = cap(oil - 1);
   const bootsArmed = Boolean(tool && tool.id === 'iron-shod');
   if (route.kind === 'pump') {
-    const pumpGain = Math.max(0, 2 + (route.dumped ? 2 : 0) + (seal ? seal.pumpDelta : 0) + (bootsArmed ? tool.pumpDelta : 0) + (tool && tool.id === 'ember-flask' ? tool.pumpDelta : 0));
+    const pumpGain = Math.max(0, 2 + (route.dumped ? 2 : 0) + (seal ? seal.pumpDelta : 0) + (bootsArmed ? tool.pumpDelta : 0) + (tool && tool.id === 'ember-flask' ? tool.pumpDelta : 0) + (knocked ? -2 : 0));
     oil = cap(oil + pumpGain);
     oil = cap(oil - 1); // turn 3 lens wall
     if (tool && tool.id === 'glass-prism') oil = cap(oil + 2); // prism flare on the read: split −1, flare +2, net +1
@@ -435,7 +508,7 @@ export function forecastRoute(state, route, heapCushioned, startOil, oilMax) {
       const heap = route.dumped ? false : heapCushioned;
       const melted = Boolean(tool && tool.id === 'ember-flask');
       let cushioned;
-      if (melted) cushioned = false;
+      if (melted || knocked) cushioned = false; // knock scattered the ledge sand
       else if (seal && seal.cushion === 'always') cushioned = true;
       else if (seal && seal.cushion === 'never') cushioned = false;
       else cushioned = heap;
@@ -480,6 +553,7 @@ export const DEPTH_FEAT_DEFS = [
   { id: 'prism-reader', chip: 'PRISM', hint: 'read the lens through prism' },
   { id: 'shod-leaper', chip: 'SHOD LEAP', hint: 'leap free in iron-shod boots' },
   { id: 'long-order', chip: 'LONG ORDER', hint: 'escape a long-order theme' },
+  { id: 'answered-knock', chip: 'KNOCKED', hint: 'escape after Wren answered' },
 ];
 
 export function depthFeatsFor(state) {
@@ -493,6 +567,7 @@ export function depthFeatsFor(state) {
   if (d.toolUsed && d.tool === 'glass-prism' && f.lensRead) earned.push('prism-reader');
   if (f.leapt && d.toolArmed && d.tool === 'iron-shod') earned.push('shod-leaper');
   if (f.escaped && state.config.theme.order === 'long') earned.push('long-order');
+  if (f.escaped && d.knocked) earned.push('answered-knock');
   return earned;
 }
 
@@ -506,6 +581,7 @@ export function depthStoryClause(state) {
   if (d.tool && d.toolUsed) parts.push(`${TOOL_DEFS[d.tool].short.toLowerCase()} spent`);
   if (d.tool && !d.toolUsed) parts.push(`${TOOL_DEFS[d.tool].short.toLowerCase()} carried out unspent`);
   if (d.cushionMelted) parts.push('the cushion melted');
+  if (d.knocked) parts.push('she answered the knock');
   return parts.join(' · ');
 }
 
@@ -520,13 +596,14 @@ export function depthObjective(state) {
   }
   if (!d.seal) return 'Objective: choose the seal — IRON, GLASS, or refuse both — before the scale.';
   if (!d.tool) return 'Objective: take ONE tool (EMBER, SHOD, PRISM); the other two are lost.';
+  if (knockAvailable(state)) return 'Objective: KNOCK? She answers +2, pump −2, next turn dims double — or turn to the scale.';
   return null;
 }
 
 // ---- Rail geometry: one source for render + input --------------------
 // Left panel, where the star chart stood once the dial is spent.
 
-export const DEPTH_RAIL = { x: 30, y: 350, w: 270, h: 134 };
+export const DEPTH_RAIL = { x: 30, y: 320, w: 270, h: 156 };
 
 export function depthButtons() {
   const buttons = [];
@@ -536,7 +613,7 @@ export function depthButtons() {
       kind: 'seal',
       key: sealId,
       label: SEAL_DEFS[sealId].short,
-      rect: { x: DEPTH_RAIL.x + 6 + i * 88, y: DEPTH_RAIL.y + 30, w: 82, h: 30 },
+      rect: { x: DEPTH_RAIL.x + 6 + i * 88, y: DEPTH_RAIL.y + 28, w: 82, h: 38 },
     });
   });
   TOOL_ORDER.forEach((toolId, i) => {
@@ -545,7 +622,7 @@ export function depthButtons() {
       kind: 'tool',
       key: toolId,
       label: TOOL_DEFS[toolId].short,
-      rect: { x: DEPTH_RAIL.x + 6 + i * 88, y: DEPTH_RAIL.y + 66, w: 82, h: 30 },
+      rect: { x: DEPTH_RAIL.x + 6 + i * 88, y: DEPTH_RAIL.y + 70, w: 82, h: 38 },
     });
   });
   return buttons;
@@ -561,5 +638,6 @@ export function depthInvariants(state, oilMax) {
   if (d.toolArmed && d.tool !== 'iron-shod') problems.push('boots armed without boots');
   if (d.cushionMelted && !(d.toolUsed && d.tool === 'ember-flask')) problems.push('cushion melted without ember');
   if (sealLocked(state, d.seal)) problems.push('locked seal was chosen');
+  if (d.knockShutter && !d.knocked) problems.push('shutter pending without a knock');
   return problems;
 }

@@ -19,7 +19,7 @@ import { drawScene } from './render.js';
 import { attachInput, pickAt } from './input.js';
 import { ITEM_DEFS } from './inventory.js';
 import { DIAL_SYMBOLS, randomSeed } from './seed.js';
-import { chooseSeal, chooseTool, useTool, depthFeatsFor, depthFlags } from './depth.js';
+import { chooseSeal, chooseTool, useTool, depthFeatsFor, depthFlags, knockForWren, knockAvailable } from './depth.js';
 import * as sfx from './audio.js';
 
 const META_KEY = 'quarterturn-meta-v2';
@@ -157,6 +157,7 @@ function stageShot(shot) {
       // heaped beneath, Wren at the porthole, ceiling door overhead,
       // depth rail burning IRON + EMBER under last run's EMBER GIFT.
       f.keyStage = 1;
+      depthFlags(state).knockWindowClosed = true; // turned away from the drawer
       state.orientation = 2; state.rotations = 2; state.wrenOil = 6;
       state.sandSide = 1; state.lastTurnDir = 1;
       view.angle = Math.PI; view.angleFrom = view.angle; view.angleTo = Math.PI;
@@ -176,10 +177,10 @@ function stageShot(shot) {
       view.angleStart = performance.now() - 620;
       view.lampSwing = 0.4;
       view.juiceX = 470; view.juiceY = 448; // clear of the safe label this wall
-      state.message = 'IRON SEAL first, EMBER taken. The rest is lost — no unsealing.';
+      state.message = 'IRON SEAL first, EMBER taken. Knock, or turn? No unsealing.';
     }
   } else if (shot === '3') {
-    Object.assign(depthFlags(state), { seal: 'glass', sealCracked: true, tool: 'glass-prism' });
+    Object.assign(depthFlags(state), { seal: 'glass', sealCracked: true, tool: 'glass-prism', knockWindowClosed: true });
     // THE DECISION: counterweight scale panel, notch armed, both oil
     // routes priced on the brass, sand gauge and Wren's pips in frame.
     f.clueSeen = true; f.safeOpen = true; f.crankInstalled = true;
@@ -198,7 +199,7 @@ function stageShot(shot) {
     view.selectedItem = 'iron-token';
     state.message = 'Long order: lens wall first. Weigh, then route the oil.';
   } else if (shot === '4') {
-    Object.assign(depthFlags(state), { seal: 'bare', tool: 'glass-prism', toolUsed: true });
+    Object.assign(depthFlags(state), { seal: 'bare', tool: 'glass-prism', toolUsed: true, knocked: true, knockWindowClosed: true });
     // THE KEPT-OIL ENDING: winch hauls the door open sideways on the
     // lens wall, daylight shaft pouring down the centre of the room,
     // three turns spent, flicker paid, Wren's lamp at three pips.
@@ -209,11 +210,11 @@ function stageShot(shot) {
     f.keyStage = 2; f.keyTaken = true; f.keypadOk = true; f.doorOpen = true; f.winchHauled = true;
     addItem(state, 'crank-handle'); addItem(state, 'iron-token'); addItem(state, 'wren-note');
     addItem(state, 'brass-lens'); addItem(state, 'brass-key');
-    state.orientation = 3; state.rotations = 3; state.wrenOil = 3;
+    state.orientation = 3; state.rotations = 3; state.wrenOil = 4; // dump+winch 3, +1 because she answered the knock
     state.sandSide = 1; state.lastTurnDir = 1;
     view.angle = 3 * Math.PI / 2; view.angleFrom = view.angle; view.angleTo = view.angle;
     view.chestSlide = 1;
-    state.message = 'Sand spent, oil kept: winch hauls the door sideways. She sees your face.';
+    state.message = 'She answered the knock, sand spent: winch hauls the door sideways.';
   }
   statusEl.textContent = state.message;
 }
@@ -314,6 +315,12 @@ function onAction(id) {
   sfx.ensureAudio();
   const f = state.flags;
   if (id === 'close-panel') { view.panel = null; sfx.playClick(); return; }
+  if (id === 'knock') {
+    const result = knockForWren(state, WREN_OIL_MAX);
+    say(result.message);
+    if (result.ok) { sfx.playClunk(); juice('KNOCK!', 470, 520); burst(1080, 300, '#ffe9a8', 36); shakeAndFlash('good'); } else sfx.playError();
+    return;
+  }
   if (id === 'rotate-left') return doRotate(-1);
   if (id === 'rotate-right') return doRotate(1);
   if (id === 'restart') { const { seed, run } = state; startRun(seed, run); say('The vault resets. Your scratches stay on the wall, and Wren relights her lamp.'); sfx.playClick(); return; }
@@ -552,6 +559,7 @@ function onAction(id) {
   }
   if (id === 'shelf') { say('Ledgers of other people\'s escapes. Every page ends mid-sentence, at a turn.'); sfx.playClick(); return; }
   if (id === 'porthole') {
+    if (knockAvailable(state)) { onAction('knock'); return; }
     say(state.wrenOil > 0
       ? `Wren's face at the glass, her lamp at ${state.wrenOil} pip${state.wrenOil === 1 ? '' : 's'}. She mouths: "Careful with my light."`
       : 'Dark glass. Then: knock, knock. Wren is still there.');
@@ -598,6 +606,7 @@ const app = {
     if (lower === 'q' || key === 'ArrowLeft') doRotate(-1);
     else if (lower === 'e' || key === 'ArrowRight') doRotate(1);
     else if (lower === 'h') onAction('hint');
+    else if (lower === 'k') onAction('knock');
     else if (lower === 'r') onAction('restart');
   },
 };

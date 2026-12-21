@@ -11,13 +11,14 @@ import {
   featsFor, FEAT_DEFS, pumpPips,
 } from './state.js';
 import { SYMBOL_NAMES, SEEDED_ROOM_COUNT } from './seed.js';
-import { DEPTH_RAIL, depthButtons, depthFlags, legacyDef, sealLocked, forecastLine, depthFeatsFor, DEPTH_FEAT_DEFS } from './depth.js';
+import { DEPTH_RAIL, depthButtons, depthFlags, legacyDef, sealLocked, forecastLine, depthFeatsFor, DEPTH_FEAT_DEFS, knockAvailable } from './depth.js';
 
 export const UI_BUTTONS = {
   rotateLeft: { id: 'rotate-left', rect: { x: 918, y: 150, w: 158, h: 64 }, label: '◀ ROTATE' },
   rotateRight: { id: 'rotate-right', rect: { x: 1088, y: 150, w: 158, h: 64 }, label: 'ROTATE ▶' },
-  hint: { id: 'hint', rect: { x: 918, y: 470, w: 158, h: 52 }, label: 'HINT' },
-  restart: { id: 'restart', rect: { x: 1088, y: 470, w: 158, h: 52 }, label: 'RESET RUN' },
+  knock: { id: 'knock', rect: { x: 918, y: 462, w: 326, h: 48 }, label: 'KNOCK — WREN ANSWERS' },
+  hint: { id: 'hint', rect: { x: 918, y: 518, w: 158, h: 42 }, label: 'HINT' },
+  restart: { id: 'restart', rect: { x: 1088, y: 518, w: 158, h: 42 }, label: 'RESET RUN' },
   nextRun: { id: 'next-run', rect: { x: 520, y: 470, w: 240, h: 58 }, label: 'NEXT RUN ▶' },
 };
 
@@ -205,12 +206,12 @@ function drawDepthRail(ctx, state, meta) {
   roundRect(ctx, DEPTH_RAIL.x, DEPTH_RAIL.y, DEPTH_RAIL.w, DEPTH_RAIL.h, 12); ctx.fill(); ctx.stroke();
   ctx.textAlign = 'left';
   ctx.fillStyle = GOLD;
-  ctx.font = 'bold 13.5px Georgia, serif';
-  ctx.fillText('TWIN SEALS · ONE TOOL', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + 20);
+  ctx.font = 'bold 15px Georgia, serif';
+  ctx.fillText('SEALS · ONE TOOL', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + 21);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#ffb27a';
-  ctx.font = 'bold 10px Georgia, serif';
-  ctx.fillText(legacy.name, DEPTH_RAIL.x + DEPTH_RAIL.w - 8, DEPTH_RAIL.y + 20);
+  ctx.font = 'bold 12px Georgia, serif';
+  ctx.fillText(legacy.name, DEPTH_RAIL.x + DEPTH_RAIL.w - 8, DEPTH_RAIL.y + 21);
   ctx.textAlign = 'center';
   const sealSub = { iron: 'soft leap', glass: 'pump +2', bare: 'old prices' };
   const toolSub = { 'ember-flask': '+2 · pump −3', 'iron-shod': 'free leap', 'glass-prism': 'flare +2' };
@@ -225,35 +226,35 @@ function drawDepthRail(ctx, state, meta) {
     ctx.lineWidth = chosen ? 2.5 : 1.5;
     roundRect(ctx, btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h, 8); ctx.fill(); ctx.stroke();
     ctx.fillStyle = chosen ? '#ffe9a8' : locked ? '#ffb4a2' : lost ? '#7d969d' : INK;
-    ctx.font = 'bold 13px Georgia, serif';
-    ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + 14);
-    ctx.font = 'italic 10px Georgia, serif';
+    ctx.font = 'bold 15px Georgia, serif';
+    ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + 17);
+    ctx.font = 'italic 12px Georgia, serif';
     ctx.fillStyle = chosen ? '#f4ead5' : MIST;
-    const sub = locked ? 'LOCKED · cracked'
+    const sub = locked ? 'LOCKED'
       : spent ? (d.toolArmed ? 'ARMED' : 'SPENT')
       : chosen && !isSeal ? 'click: use it'
       : isSeal ? sealSub[btn.key] : toolSub[btn.key];
-    ctx.fillText(sub, btn.rect.x + btn.rect.w / 2, btn.rect.y + 26);
+    ctx.fillText(sub, btn.rect.x + btn.rect.w / 2, btn.rect.y + 32);
   }
   ctx.textAlign = 'left';
   const heap = !state.flags.sandDumped && state.sandSide > 0;
   // Forecast gets its own big line (R5 micro-text lesson): numbers first,
   // readable at thumbnail size; lock order of this theme under it.
   ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'bold 13px Georgia, serif';
+  ctx.font = 'bold 14.5px Georgia, serif';
   const line = state.flags.lensRead
-    ? `CODE ${state.config.keypadCode} · ${forecastLine(state, heap, state.startOil || 7, 8)}`
+    ? `CODE ${state.config.keypadCode} — keypad, then the door`
     : (d.seal || d.tool)
-      ? `FORECAST ${forecastLine(state, heap, state.startOil || 7, 8)}`
+      ? forecastLine(state, heap, state.startOil || 7, 8)
       : 'seal + tool re-price every route';
-  let fSize = 13;
-  while (ctx.measureText(line).width > DEPTH_RAIL.w - 14 && fSize > 10) {
+  let fSize = 14.5;
+  while (ctx.measureText(line).width > DEPTH_RAIL.w - 14 && fSize > 12) {
     fSize -= 0.5;
     ctx.font = `bold ${fSize}px Georgia, serif`;
   }
-  ctx.fillText(line, DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 22);
+  ctx.fillText(line, DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 24);
   ctx.fillStyle = '#ffb27a';
-  ctx.font = 'bold italic 11.5px Georgia, serif';
+  ctx.font = 'bold italic 13px Georgia, serif';
   ctx.fillText(state.config.theme.order === 'long'
     ? 'LONG ORDER: lens before scale · +1 turn/oil'
     : 'CLASSIC ORDER: scale wall before lens', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 7);
@@ -274,20 +275,20 @@ function drawLeftPanel(ctx, state, meta) {
     ['5 · CEILING DOOR', f.doorOpen, f.doorOpen ? 'open — climb out' : f.winchCharged ? 'winch hauls it sideways' : 'brass key, upside-down'],
   ];
   rows.forEach(([title, done, note], i) => {
-    const y = 122 + i * 46;
+    const y = 120 + i * 40;
     ctx.fillStyle = done ? '#1d5c43' : TEAL_DARK;
     ctx.strokeStyle = done ? '#9fe8b8' : BRASS;
     ctx.lineWidth = 2;
-    roundRect(ctx, 32, y, 266, 40, 10); ctx.fill(); ctx.stroke();
+    roundRect(ctx, 32, y, 266, 34, 10); ctx.fill(); ctx.stroke();
     ctx.fillStyle = done ? '#9fe8b8' : GOLD;
     ctx.font = 'bold 22px Georgia, serif';
-    ctx.fillText(done ? '✓' : '○', 44, y + 28);
+    ctx.fillText(done ? '✓' : '○', 44, y + 25);
     ctx.fillStyle = INK;
-    ctx.font = 'bold 14.5px Georgia, serif';
-    ctx.fillText(title, 74, y + 18);
+    ctx.font = 'bold 15px Georgia, serif';
+    ctx.fillText(title, 74, y + 15);
     ctx.fillStyle = MIST;
-    ctx.font = 'italic 14px Georgia, serif';
-    ctx.fillText(note, 74, y + 34);
+    ctx.font = 'italic 13.5px Georgia, serif';
+    ctx.fillText(note, 74, y + 30);
   });
   if (f.tokenTaken) drawDepthRail(ctx, state, meta);
   ctx.fillStyle = GOLD;
@@ -317,18 +318,18 @@ function drawLeftPanel(ctx, state, meta) {
   }
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 17px Georgia, serif';
-  ctx.fillText('OBJECTIVE', 36, 502);
+  ctx.fillText('OBJECTIVE', 36, 496);
   ctx.fillStyle = INK;
-  ctx.font = 'bold 16px Georgia, serif';
-  wrapText(ctx, objectiveFor(state).replace('Objective: ', ''), 36, 522, 260, 19, 3);
+  ctx.font = 'bold 16.5px Georgia, serif';
+  wrapText(ctx, objectiveFor(state).replace('Objective: ', ''), 36, 516, 260, 20, 3);
   ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'italic 14.5px Georgia, serif';
-  wrapText(ctx, state.message, 36, 580, 260, 17, 2);
+  ctx.font = 'italic 15px Georgia, serif';
+  wrapText(ctx, state.message, 36, 580, 260, 18, 2);
   ctx.fillStyle = MIST;
-  ctx.font = '13.5px Georgia, serif';
+  ctx.font = '14px Georgia, serif';
   ctx.fillText(meta.bestRotations
     ? `Best ${meta.bestRotations} turns · ${formatClock(meta.bestTime || 0)} · escapes ${meta.escapes} · scratches ${meta.scratches}`
-    : `Escapes ${meta.escapes} · scratches ${meta.scratches} · no escape yet`, 36, 616);
+    : `Escapes ${meta.escapes} · scratches ${meta.scratches} · no escape yet`, 36, 618);
 }
 
 function drawButton(ctx, btn, view, enabled, sub) {
@@ -404,12 +405,12 @@ function drawRightPanel(ctx, state, view, meta) {
   ctx.fillStyle = '#ffe9a8'; ctx.font = 'italic 14.5px Georgia, serif';
   wrapText(ctx, wrenLine(state), 1088, 330, 158, 19, 4);
   // the route: undecided until the scale, then the run's whole character
-  ctx.fillStyle = GOLD; ctx.font = 'bold 16px Georgia, serif';
+  ctx.fillStyle = GOLD; ctx.font = 'bold 17px Georgia, serif';
   ctx.fillText('THE ROUTE', 918, 412);
   ctx.fillStyle = state.flags.oilRoute === 'keep' ? '#ffb27a' : INK;
-  ctx.font = 'bold 14.5px Georgia, serif';
-  wrapText(ctx, routeLabel(state), 918, 431, 326, 17, 1);
-  ctx.fillStyle = MIST; ctx.font = '14px Georgia, serif';
+  ctx.font = 'bold 15.5px Georgia, serif';
+  wrapText(ctx, routeLabel(state), 918, 432, 326, 18, 1);
+  ctx.fillStyle = MIST; ctx.font = '14.5px Georgia, serif';
   const sandLine = state.flags.keyTaken
     ? (state.flags.leapt ? 'You leapt for the key. The oil remembers.' : 'Key in hand — no leap needed.')
     : state.flags.sandDumped
@@ -418,35 +419,49 @@ function drawRightPanel(ctx, state, view, meta) {
         ? `Key on ledge: LEAP −${leapOilCost(state)} pip${leapOilCost(state) === 1 ? '' : 's'}${sandCushioned(state) ? ' (sand cushion)' : ' (bare iron)'} · or dump sand`
         : 'Sand: cushion the leap, or dump it for a blazing pump.';
   wrapText(ctx, sandLine, 918, 452, 326, 17, 1);
+  // The answering knock: one wide button under Wren's lamp, its whole
+  // price on its face. Gold while the window stands open at the
+  // drawer, green once she has answered, grey once you turned away.
+  {
+    const d = depthFlags(state);
+    const open = knockAvailable(state);
+    const btn = UI_BUTTONS.knock;
+    const hot = view.hoverId === 'knock' && open;
+    ctx.fillStyle = d.knocked ? '#1d5c43' : open ? (hot ? '#8a5a1e' : '#6b4a14') : '#12262e';
+    ctx.strokeStyle = d.knocked ? '#9fe8b8' : open ? '#ffe9a8' : '#3d5a63';
+    ctx.lineWidth = open ? 3 : 2;
+    roundRect(ctx, btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h, 12);
+    ctx.fill(); ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = d.knocked ? '#c9f5d8' : open ? '#ffe9a8' : '#6d8a91';
+    ctx.font = 'bold 19px Georgia, serif';
+    ctx.fillText(d.knocked ? '✓ SHE ANSWERED THE KNOCK' : open ? 'KNOCK — WREN ANSWERS +2' : 'KNOCK — AT THE DRAWER ONLY', btn.rect.x + btn.rect.w / 2, btn.rect.y + 21);
+    ctx.font = 'italic 13px Georgia, serif';
+    ctx.fillStyle = d.knocked ? '#eafff1' : open ? INK : '#6d8a91';
+    ctx.fillText(d.knocked ? 'pump −2 · cushion scattered · shutter paid on the turn' : '+2 now · pump −2 · next turn dims double · cushion gone', btn.rect.x + btn.rect.w / 2, btn.rect.y + 39);
+    ctx.textAlign = 'left';
+  }
   drawButton(ctx, UI_BUTTONS.hint, view, true, null);
   drawButton(ctx, UI_BUTTONS.restart, view, true, null);
-  // feats: what this run has earned, lit; the rest still out there
+  // feats: earned names at reading size, not eight micro chips (R7).
+  // The count carries the scope; the line carries what you actually did.
   const earnedNow = featsFor(state);
   const earnedEver = new Set([...(meta.feats || []), ...earnedNow]);
-  ctx.fillStyle = GOLD; ctx.font = 'bold 14px Georgia, serif';
-  ctx.fillText(`FEATS ${earnedEver.size}/${FEAT_DEFS.length} · DEPTH ${new Set([...(meta.depthFeats||[]),...depthFeatsFor(state)]).size}/${DEPTH_FEAT_DEFS.length}`, 918, 540);
-  ctx.fillStyle = MIST; ctx.font = 'italic 11px Georgia, serif';
+  const depthEver = new Set([...(meta.depthFeats || []), ...depthFeatsFor(state)]);
+  ctx.fillStyle = GOLD; ctx.font = 'bold 16px Georgia, serif';
+  ctx.fillText(`FEATS ${earnedEver.size}/${FEAT_DEFS.length} · DEPTH ${depthEver.size}/${DEPTH_FEAT_DEFS.length}`, 918, 586);
+  ctx.fillStyle = MIST; ctx.font = 'italic 13px Georgia, serif';
   ctx.textAlign = 'right';
-  ctx.fillText(`${state.config.theme.id.toUpperCase()} · ${state.config.theme.order.toUpperCase()} ORDER`, 1246, 540);
+  ctx.fillText(`${state.config.theme.order.toUpperCase()} ORDER`, 1246, 586);
   ctx.textAlign = 'left';
-  FEAT_DEFS.forEach((feat, i) => {
-    const fx = 918 + (i % 4) * 84;
-    const fy = 547 + Math.floor(i / 4) * 24;
-    const lit = earnedNow.includes(feat.id);
-    const ever = earnedEver.has(feat.id);
-    ctx.fillStyle = lit ? '#8a5a1e' : ever ? '#1d4a56' : 'rgba(11,34,42,0.7)';
-    ctx.strokeStyle = lit ? '#ffe9a8' : ever ? BRASS : '#33555f';
-    ctx.lineWidth = lit ? 2.2 : 1.4;
-    roundRect(ctx, fx, fy, 80, 22, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = lit ? '#ffe9a8' : ever ? INK : '#55707a';
-    ctx.font = 'bold 10px Georgia, serif'; ctx.textAlign = 'center';
-    ctx.fillText(feat.chip, fx + 40, fy + 15);
-    ctx.textAlign = 'left';
-  });
-  ctx.fillStyle = '#ffe9a8'; ctx.font = 'italic 13px Georgia, serif';
-  wrapText(ctx, storyLine(state), 918, 606, 326, 15, 1);
-  ctx.fillStyle = GOLD; ctx.font = 'bold 13px Georgia, serif';
-  ctx.fillText(`${SEEDED_ROOM_COUNT.toLocaleString('en-US')} rooms · 12 × 24 × 8 × 4 × 2 × 3, every factor real`, 918, 622);
+  const earnedChips = [
+    ...FEAT_DEFS.filter((feat) => earnedEver.has(feat.id)).map((feat) => feat.chip),
+    ...DEPTH_FEAT_DEFS.filter((feat) => depthEver.has(feat.id)).map((feat) => feat.chip),
+  ];
+  ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 14.5px Georgia, serif';
+  wrapText(ctx, earnedChips.length ? earnedChips.join(' · ') : 'no feats yet — the vault is watching', 918, 606, 326, 17, 1);
+  ctx.fillStyle = GOLD; ctx.font = 'bold 14px Georgia, serif';
+  ctx.fillText(`${SEEDED_ROOM_COUNT.toLocaleString('en-US')} rooms · 12 × 24 × 8 × 4 × 2 × 3, every factor real`, 918, 624);
 }
 
 function drawInventoryBar(ctx, state, view) {

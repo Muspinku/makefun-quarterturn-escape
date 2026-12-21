@@ -21,7 +21,7 @@ import {
   SAND_DUMP_FLICKER_PIPS,
   WREN_OIL_MAX,
 } from './state.js';
-import { sealCrackOnTurn, winchStrain, lensReadsClean } from './depth.js';
+import { sealCrackOnTurn, winchStrain, lensReadsClean, knockShutterOnTurn, closeKnockWindow, knockAvailable } from './depth.js';
 import { SYMBOL_NAMES, routeTurns } from './seed.js';
 
 function fail(state, message) {
@@ -78,6 +78,8 @@ export function rotateVault(state, direction) {
   }
   state.wrenOil = Math.max(0, state.wrenOil - 1);
   const crackFlicker = sealCrackOnTurn(state);
+  const shutterFlicker = knockShutterOnTurn(state);
+  closeKnockWindow(state); // turning away from the drawer ends the knock
   state.rotations += 1;
   state.orientation += direction;
   // Sand ballast pours to the trailing chamber: the room remembers which
@@ -106,6 +108,7 @@ export function rotateVault(state, direction) {
     : 'The vault turns back. Loose things rain sideways.';
   if (events.length) message = `Gravity answers: ${events.join('; ')}.`;
   if (crackFlicker) message += ' The GLASS SEAL cracks on the turn — her lamp flickers −1, as priced.';
+  if (shutterFlicker) message += ' Her shuttered lamp dims double on this turn — the knock, as priced.';
   if (state.wrenOil === 2) message += ' Outside, Wren knocks twice — her lamp is dimming.';
   if (state.wrenOil === 0) message += ' Her lamp goes dark. She knocks, steady, so you can find the sound.';
   return succeed(state, message);
@@ -138,7 +141,7 @@ export function dumpSand(state) {
   f.sandDumped = true;
   const flicker = Math.min(state.wrenOil, SAND_DUMP_FLICKER_PIPS);
   state.wrenOil -= flicker;
-  return succeed(state, `HISS. The sand pours into the counterweight and the whole vault shudders — outside, Wren's lamp flickers −${flicker} pip, paid now. Pump and four pips ride back to her, blazing. Keep the oil instead and that flicker is gone for good: the ledge is bare iron (leap −2) and grit coats the lens. No undo.`);
+  return succeed(state, `HISS. The sand pours into the counterweight and the whole vault shudders — outside, Wren's lamp flickers −${flicker} pip, paid now. Pump and ${pumpPips(state)} pips ride back to her. Keep the oil instead and that flicker is gone for good: the ledge is bare iron (leap −2) and grit coats the lens. No undo.`);
 }
 
 // Lock 3 — the counterweight scale, and the decision the whole vault
@@ -301,7 +304,9 @@ export function escapeVault(state, now = Date.now()) {
   state.elapsedMs = now - state.startedAt;
   return succeed(state, state.flags.leapt
     ? 'You climb out fast, key still warm from the leap, toward what is left of Wren\'s lamp. ESCAPED.'
-    : 'You climb out through the ceiling, toward Wren\'s lamp. ESCAPED.');
+    : state.flags.winchHauled
+      ? 'You climb out sideways through the winched door, toward Wren\'s lamp. ESCAPED.'
+      : 'You climb out through the ceiling, toward Wren\'s lamp. ESCAPED.');
 }
 
 // Hints unlock only once the room has stalled (time, failures or rotations),
@@ -319,7 +324,7 @@ export function hintFor(state) {
   if (!f.crankInstalled) return 'Hint: select the crank handle, then click the great ring to fit it.';
   if (!f.drawerOpen) return `Hint: ${turnInstruction(state, c.drawerAt)} — the drawer wall must become the floor. Each turn dims Wren's lamp by one pip.`;
   if (!f.tokenTaken) return 'Hint: click the sprung drawer for the iron token and Wren\'s note.';
-  if (!f.scaleOpen) return `Hint: ${turnInstruction(state, c.scaleAt)} until upside-down, click the scale, set notch ${c.tokenWeight}. Two decisions: DUMP the sand first (flicker −1 now, pump +4 blazing, leap bare −2, lens grit) or keep its cushion — then pump the oil to Wren (${routeTurns(c.theme).pump} turns) or keep it (lens+winch, leap in ${routeTurns(c.theme).leap}).`;
+  if (!f.scaleOpen) return `Hint: ${turnInstruction(state, c.scaleAt)} until upside-down, click the scale, set notch ${c.tokenWeight}. Decisions: DUMP the sand (flicker −1, pump +${pumpPips(state) + 2}, leap bare, grit) commits to the pump; ${knockAvailable(state) ? 'KNOCK at the porthole (she answers +2, pump −2, next turn dims double, cushion scattered) commits to keeping the oil; ' : ''}then pump to Wren (${routeTurns(c.theme).pump} turns) or keep it (lens+winch, leap in ${routeTurns(c.theme).leap}).`;
   if (!f.lensRead && lensGritBurnsHere(state)) return 'Hint: grit coats your charged lens. Read here and burn 1 pip, or turn to the lens wall — porthole light washes it free and the key falls there. That is the winch route.';
   if (!f.lensRead && f.lensCharged) return `Hint: your lens is charged — select it and click the chart right here. Then leap for the ledge key (−${leapOilCost(state)} pips${sandCushioned(state) ? ', sand cushion' : ', bare iron'}) or turn to the lens wall.`;
   if (!f.lensRead) return `Hint: ${turnInstruction(state, c.lensAt)} to the lens wall, select the brass lens, click the star chart. The key falls its second fall there.`;

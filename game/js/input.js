@@ -6,7 +6,7 @@ import { DIAL_PANEL, KEYPAD_PANEL, SCALE_PANEL, dialSymbolButtons, keypadButtons
 import { leapOilCost, sandCushioned } from './state.js';
 import { inventorySlotRect } from './inventory.js';
 import { UI_BUTTONS } from './render.js';
-import { depthButtons, SEAL_DEFS, TOOL_DEFS, depthFlags } from './depth.js';
+import { depthButtons, SEAL_DEFS, TOOL_DEFS, depthFlags, knockAvailable } from './depth.js';
 import { routeTurns } from './seed.js';
 
 // What is under the cursor right now: { id, label } or null.
@@ -68,6 +68,17 @@ export function pickAt(state, view, px, py) {
         };
       }
     }
+  }
+  if (pointInRect(px, py, UI_BUTTONS.knock.rect)) {
+    const d = depthFlags(state);
+    return {
+      id: 'knock',
+      label: d.knocked
+        ? 'She answered: +2 poured, pump −2, cushion scattered'
+        : knockAvailable(state)
+          ? 'KNOCK: Wren answers +2 now — pump −2, next turn dims double, cushion scattered'
+          : 'Knock at the drawer, before you turn away — she answers +2, pump −2',
+    };
   }
   for (const btn of [UI_BUTTONS.rotateLeft, UI_BUTTONS.rotateRight, UI_BUTTONS.hint, UI_BUTTONS.restart]) {
     if (pointInRect(px, py, btn.rect)) return { id: btn.id, label: btn.label };
