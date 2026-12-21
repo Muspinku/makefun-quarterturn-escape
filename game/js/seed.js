@@ -40,13 +40,29 @@ export const TOKEN_WEIGHT_NAMES = ['light', 'true', 'heavy'];
 // Four room themes, derived from factors already counted above (clue spot
 // + key spot), so the walls visibly change per seed without inflating the
 // 55,296 scope claim: teal vault, rust foundry, violet observatory, green
-// glasshouse. Palette + shelf dressing + wall pattern follow the theme.
+// glasshouse. Palette + shelf dressing + wall pattern follow the theme —
+// and since R6 the theme also flips the LOCK ORDER, mechanically:
+//   classic order (vault, observatory): drawer -> scale -> lens -> door,
+//     routes land in 4 / 3 / 2 turns (pump / winch / leap).
+//   long order (foundry, glasshouse): drawer -> LENS wall -> scale ->
+//     lens again -> door. The lens wall stands BEFORE the scale wall, so
+//     every route costs one extra turn of Wren's lamp; the bigger
+//     reservoir in those rooms starts her +1 pip to pay for it. Same oil
+//     endings, one more turn on the clock, and the key's first fall
+//     happens a wall later — the chain itself is reordered, not repainted.
 export const ROOM_THEMES = [
-  { id: 'vault', name: 'TEAL VAULT', wallTop: '#1d5563', wallMid: '#14424f', wallLow: '#0e303c', rug: '#7a2e35', pattern: 'rivets', shelf: 'books' },
-  { id: 'foundry', name: 'RUST FOUNDRY', wallTop: '#5c3a26', wallMid: '#472b1d', wallLow: '#2e1c12', rug: '#31454f', pattern: 'hazard', shelf: 'jars' },
-  { id: 'observatory', name: 'VIOLET OBSERVATORY', wallTop: '#3d2b5c', wallMid: '#2c1f47', wallLow: '#1c1330', rug: '#14424f', pattern: 'stars', shelf: 'orbs' },
-  { id: 'glasshouse', name: 'GREEN GLASSHOUSE', wallTop: '#2e5c3a', wallMid: '#1f472c', wallLow: '#12301c', rug: '#7a5230', pattern: 'vines', shelf: 'plants' },
+  { id: 'vault', name: 'TEAL VAULT', order: 'classic', startOilDelta: 0, wallTop: '#1d5563', wallMid: '#14424f', wallLow: '#0e303c', rug: '#7a2e35', pattern: 'rivets', shelf: 'books' },
+  { id: 'foundry', name: 'RUST FOUNDRY', order: 'long', startOilDelta: 1, wallTop: '#5c3a26', wallMid: '#472b1d', wallLow: '#2e1c12', rug: '#31454f', pattern: 'hazard', shelf: 'jars' },
+  { id: 'observatory', name: 'VIOLET OBSERVATORY', order: 'classic', startOilDelta: 0, wallTop: '#3d2b5c', wallMid: '#2c1f47', wallLow: '#1c1330', rug: '#14424f', pattern: 'stars', shelf: 'orbs' },
+  { id: 'glasshouse', name: 'GREEN GLASSHOUSE', order: 'long', startOilDelta: 1, wallTop: '#2e5c3a', wallMid: '#1f472c', wallLow: '#12301c', rug: '#7a5230', pattern: 'vines', shelf: 'plants' },
 ];
+
+// Route turn counts under a theme's lock order: the long order adds
+// exactly one turn to every route family, no exceptions.
+export function routeTurns(theme) {
+  const extra = theme && theme.order === 'long' ? 1 : 0;
+  return { pump: 4 + extra, winch: 3 + extra, leap: 2 + extra, extra };
+}
 
 // All 24 permutations of the four dial symbols, in a fixed order.
 export function symbolPermutations() {
@@ -97,9 +113,15 @@ export function decodeSeed(seed) {
   // the SAFE route turns four times at minimum: drawer wall ->
   // upside-down scale -> lens wall -> upside-down door. Keeping the
   // oil buys the winch wall (3 turns) or the leap (2) instead.
+  const theme = ROOM_THEMES[(clueSpot + keySpot) % ROOM_THEMES.length];
   const drawerAt = mod4(start + chainDirection);
-  const scaleAt = mod4(start + chainDirection * 2);
-  const lensAt = mod4(start + chainDirection * 3);
+  // Classic order walks drawer -> scale -> lens. Long order swaps the
+  // scale and lens walls: you pass the lens wall (key still hidden,
+  // lens still caged) before the scale wall lets you weigh — then the
+  // pump and winch routes must turn BACK to the lens wall. One extra
+  // turn on every route, paid by the theme's +1 starting pip.
+  const scaleAt = mod4(start + chainDirection * (theme.order === 'long' ? 3 : 2));
+  const lensAt = mod4(start + chainDirection * (theme.order === 'long' ? 2 : 3));
   const doorAt = scaleAt;
   // The keypad code is derived from the whole configuration; it is only
   // readable through the brass lens (lens wall, or any wall when the
@@ -130,7 +152,7 @@ export function decodeSeed(seed) {
     lensAt,
     doorAt,
     themeIndex: (clueSpot + keySpot) % ROOM_THEMES.length,
-    theme: ROOM_THEMES[(clueSpot + keySpot) % ROOM_THEMES.length],
+    theme,
     keypadCode: digits.join(''),
   };
 }

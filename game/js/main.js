@@ -129,7 +129,10 @@ function stageShot(shot) {
   // hand (glass scale), cracked glass (bare ending — glass was locked).
   meta.lastEndingOil = shot === '3' ? 5 : shot === '4' ? 2 : 6;
   meta.brightestOil = 6;
-  startRun(19012, 3);
+  // Shot 3 stages a LONG-ORDER foundry room (seed 18437: lens wall
+  // before scale wall, token notch 2) so the theme-flipped lock order
+  // is visible in the scale decision frame, not just in code.
+  startRun(shot === '3' ? 18437 : 19012, 3);
   const f = state.flags;
   if (shot === '1' || shot === '2') {
     Object.assign(depthFlags(state), { seal: 'iron', tool: 'ember-flask' });
@@ -159,8 +162,10 @@ function stageShot(shot) {
       view.angle = Math.PI; view.angleFrom = view.angle; view.angleTo = Math.PI;
       view.angleStart = performance.now() - 620;
       view.keyEntity = { x: 676, y: 330, vy: 0, ledge: true };
+      view.keyScale = 1.18; // cover: the key is the hero of the frame
+      view.juiceX = 428; view.juiceY = 142; // CLANK clear of every label
       view.lampSwing = 0.55;
-      state.message = 'Iron sealed, ember in hand: the key waits on its ledge. Leap soft (−1 pip) — or weigh the token.';
+      state.message = 'Iron sealed, ember in hand. Leap soft (−1) — or weigh the token.';
     } else {
       // THE COMMIT: one turn in, drawer wall down, seal + tool just
       // chosen at the drawer — the other seal and tools already lost,
@@ -171,7 +176,7 @@ function stageShot(shot) {
       view.angleStart = performance.now() - 620;
       view.lampSwing = 0.4;
       view.juiceX = 470; view.juiceY = 448; // clear of the safe label this wall
-      state.message = 'IRON SEAL first, EMBER FLASK taken. Glass and the other tools are lost — no unsealing.';
+      state.message = 'IRON SEAL first, EMBER taken. The rest is lost — no unsealing.';
     }
   } else if (shot === '3') {
     Object.assign(depthFlags(state), { seal: 'glass', sealCracked: true, tool: 'glass-prism' });
@@ -181,15 +186,17 @@ function stageShot(shot) {
     f.drawerOpen = true; f.tokenTaken = true; f.noteTaken = true;
     f.keyStage = 1;
     addItem(state, 'crank-handle'); addItem(state, 'iron-token'); addItem(state, 'wren-note');
-    state.orientation = 2; state.rotations = 2; state.wrenOil = 5;
+    // long order: drawer (1) -> lens wall (2) -> scale wall (3), glass
+    // cracked on the way, prism still unspent in hand
+    state.orientation = state.config.scaleAt; state.rotations = 3; state.wrenOil = 4;
     state.sandSide = 1; state.lastTurnDir = 1;
-    view.angle = Math.PI; view.angleFrom = view.angle; view.angleTo = view.angle;
+    view.angle = state.config.scaleAt * Math.PI / 2; view.angleFrom = view.angle; view.angleTo = view.angle;
     view.chestSlide = 1;
     view.keyEntity = { x: 452, y: 262, vy: 0, ledge: true };
     view.panel = 'scale';
     view.scaleNotch = state.config.tokenWeight;
     view.selectedItem = 'iron-token';
-    state.message = 'Weigh the token, then route the oil: pump it to Wren, or keep it and leap.';
+    state.message = 'Long order: lens wall first. Weigh, then route the oil.';
   } else if (shot === '4') {
     Object.assign(depthFlags(state), { seal: 'bare', tool: 'glass-prism', toolUsed: true });
     // THE KEPT-OIL ENDING: winch hauls the door open sideways on the
@@ -206,7 +213,7 @@ function stageShot(shot) {
     state.sandSide = 1; state.lastTurnDir = 1;
     view.angle = 3 * Math.PI / 2; view.angleFrom = view.angle; view.angleTo = view.angle;
     view.chestSlide = 1;
-    state.message = 'Sand spent, oil kept: the winch hauls the door open sideways. Three turns and a flicker paid — Wren\'s lamp is low, but she sees your face.';
+    state.message = 'Sand spent, oil kept: winch hauls the door sideways. She sees your face.';
   }
   statusEl.textContent = state.message;
 }

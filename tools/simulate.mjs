@@ -31,7 +31,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { decodeSeed, SEEDED_ROOM_COUNT, mod4 } from '../game/js/seed.js';
+import { decodeSeed, SEEDED_ROOM_COUNT, mod4, routeTurns } from '../game/js/seed.js';
 import {
   createGameState, locksOpened, wrenLine, endingTier, leapOilCost,
   sandCushioned, objectiveFor, featsFor, storyLine, pumpPips,
@@ -98,14 +98,23 @@ function minTurnsBfs(config, targets) {
   }
   return Infinity;
 }
-for (const seed of [0, 1, 9216, 18436, 27648, 55295]) {
+for (const seed of [0, 1, 9216, 18436, 27648, 55295, 18437, 18435]) {
   const c = decodeSeed(seed);
-  check(`seed ${seed} BFS pump/safe minimum is 4`,
-    minTurnsBfs(c, [c.drawerAt, c.scaleAt, c.lensAt, c.doorAt]) === 4);
-  check(`seed ${seed} BFS keep+winch minimum is 3`,
-    minTurnsBfs(c, [c.drawerAt, c.scaleAt, c.lensAt]) === 3);
-  check(`seed ${seed} BFS keep+leap minimum is 2`,
-    minTurnsBfs(c, [c.drawerAt, c.scaleAt]) === 2);
+  const t = routeTurns(c.theme);
+  check(`seed ${seed} BFS pump minimum is ${t.pump} (${c.theme.order} order)`,
+    minTurnsBfs(c, [c.drawerAt, c.scaleAt, c.lensAt, c.doorAt]) === t.pump);
+  check(`seed ${seed} BFS keep+winch minimum is ${t.winch}`,
+    minTurnsBfs(c, [c.drawerAt, c.scaleAt, c.lensAt]) === t.winch);
+  check(`seed ${seed} BFS keep+leap minimum is ${t.leap}`,
+    minTurnsBfs(c, [c.drawerAt, c.scaleAt]) === t.leap);
+}
+// Shortest honest turn to a target wall, as a player would spin it.
+function rotateTo(state, target) {
+  let guard = 0;
+  while (((state.orientation % 4) + 4) % 4 !== target && guard++ < 8) {
+    const diff = mod4(target - state.orientation);
+    rotateVault(state, diff === 3 ? -1 : 1);
+  }
 }
 
 // Shared opening: chart -> dial -> crank -> TURN drawer -> loot ->
@@ -130,14 +139,19 @@ function playOpening(seed, label) {
   step('weigh refused off the scale wall', !weighToken(state, c.tokenWeight, 'pump').ok);
   step('lens refused before lens', !readChartThroughLens(state).ok);
   step('key not yet fallen', !takeBrassKey(state).ok);
-  step('turn 2 upside-down', rotateVault(state, dir).ok);
+  // classic order reaches the scale in 2 turns; long order passes the
+  // lens wall first and reaches it in 3 (start oil +1 pays for it, so
+  // Wren sits at 5 pips either way when the decision arrives)
+  while (((state.orientation % 4) + 4) % 4 !== c.scaleAt) rotateVault(state, dir);
+  step('reached scale wall in route turns', state.rotations === routeTurns(c.theme).leap);
+  step('oil at decision is 5 in both orders', state.wrenOil === 5);
   step('key fell to ledge', state.flags.keyStage === 1);
   step('key unreachable without leap', !takeBrassKey(state).ok && !state.flags.keyTaken);
   // sand cushion is the room's handedness made physical: clockwise
   // chains heap the sand under the ledge, counter chains pour it away
   step('sand cushion matches handedness', sandCushioned(state) === (dir > 0));
   step('leap price matches sand', leapOilCost(state) === (dir > 0 ? 1 : 2));
-  step('objective names the decision', objectiveFor(state).includes('TWIN SEALS') || objectiveFor(state).includes('ROUTE'));
+  step('objective names the decision', /seal IRON|LONG ORDER|ROUTE/.test(objectiveFor(state)));
   const wrongNotch = (c.tokenWeight % 3) + 1;
   step('wrong notch refused, no oil moves',
     !weighToken(state, wrongNotch, 'pump').ok && !state.flags.scaleOpen && state.wrenOil === 5);
@@ -167,9 +181,9 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   const { state, c, dir, step } = playOpening(seed, 'pump');
   step('weigh + pump to Wren', weighToken(state, c.tokenWeight, 'pump').ok
     && state.flags.oilRoute === 'pump' && !state.flags.lensCharged && !state.flags.winchCharged);
-  step('pump accounting 7-2+2=7', state.wrenOil === 7);
+  step('pump accounting back to 7', state.wrenOil === 7);
   step('uncharged lens refused off lens wall', !readChartThroughLens(state).ok);
-  step('turn 3 to lens wall', rotateVault(state, dir).ok);
+  rotateTo(state, c.lensAt);
   step('key fell to floor', state.flags.keyStage === 2);
   step('leap refused once key is on floor', !leapForKey(state).ok);
   step('lens reads code', readChartThroughLens(state).ok && state.flags.lensRead);
@@ -178,12 +192,12 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
   step('door refused sideways without winch',
     !doorCanOpenHere(state) && !turnBrassKey(state).ok && !state.flags.doorOpen);
-  step('turn 4 back upside-down', rotateVault(state, -dir).ok);
+  rotateTo(state, c.doorAt);
   step('brass key turns overhead', turnBrassKey(state).ok);
   step('locks 5/5', locksOpened(state) === 5);
   step('escapes', escapeVault(state).ok && state.flags.escaped);
-  step('exactly 4 rotations', state.rotations === 4);
-  step('wren oil exact (7-4+2=5)', state.wrenOil === 5);
+  step('rotations match theme order', state.rotations === routeTurns(c.theme).pump);
+  step('wren oil exact 5 bright in both orders', state.wrenOil === 5);
   step('bright ending on pump route', endingTier(state) === 'bright');
   step('hint + wren line present', hintFor(state).length > 8 && wrenLine(state).length > 8);
   record('pump', state);
@@ -196,17 +210,17 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   step('weigh + keep oil', weighToken(state, c.tokenWeight, 'keep').ok
     && state.flags.oilRoute === 'keep' && state.flags.lensCharged && state.flags.winchCharged);
   step('keep accounting: no flare, 5 pips', state.wrenOil === 5);
-  step('charged lens reads upside-down, no turn spent',
-    readChartThroughLens(state).ok && state.flags.lensRead && state.rotations === 2);
-  step('turn 3 to lens wall', rotateVault(state, dir).ok);
+  step('charged lens reads at scale wall, no turn spent',
+    readChartThroughLens(state).ok && state.flags.lensRead && state.rotations === routeTurns(c.theme).leap);
+  rotateTo(state, c.lensAt);
   step('key fell free to floor', state.flags.keyStage === 2 && !state.flags.leapt);
   step('key taken', takeBrassKey(state).ok);
   step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
   step('winch door opens sideways', doorCanOpenHere(state) && turnBrassKey(state).ok);
   step('locks 5/5', locksOpened(state) === 5);
   step('escapes sideways', escapeVault(state).ok && state.flags.escaped);
-  step('exactly 3 rotations', state.rotations === 3);
-  step('wren oil exact (7-3+0=4)', state.wrenOil === 4);
+  step('rotations match theme order', state.rotations === routeTurns(c.theme).winch);
+  step('wren oil exact 4 dim in both orders', state.wrenOil === 4);
   step('dim ending on winch route', endingTier(state) === 'dim');
   record('winch', state);
 }
@@ -227,7 +241,7 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   step('door opens overhead, still upside-down', turnBrassKey(state).ok);
   step('locks 5/5', locksOpened(state) === 5);
   step('escapes', escapeVault(state).ok && state.flags.escaped);
-  step('exactly 2 rotations', state.rotations === 2);
+  step('rotations match theme order', state.rotations === routeTurns(c.theme).leap);
   step('wren oil by sand', state.wrenOil === (dir > 0 ? 4 : 3));
   step('ending by sand', endingTier(state) === (dir > 0 ? 'dim' : 'thread'));
   record('leap', state);
@@ -241,18 +255,18 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   step('cushion gone after dump', !sandCushioned(state) && leapOilCost(state) === 2);
   step('pump will displace 4', pumpPips(state) === 4);
   step('weigh + pump sand and oil', weighToken(state, c.tokenWeight, 'pump').ok);
-  step('pump accounting 7-2-1+4=8', state.wrenOil === 8);
+  step('pump accounting to cap 8', state.wrenOil === 8);
   step('second dump is a no-op, sand stays spent', dumpSand(state).ok && state.flags.sandDumped && state.wrenOil === 8);
-  step('turn 3 to lens wall', rotateVault(state, dir).ok);
+  rotateTo(state, c.lensAt);
   step('key fell to floor', state.flags.keyStage === 2);
   step('lens reads code', readChartThroughLens(state).ok);
   step('key taken', takeBrassKey(state).ok);
   step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
-  step('turn 4 back upside-down', rotateVault(state, -dir).ok);
+  rotateTo(state, c.doorAt);
   step('brass key turns overhead', turnBrassKey(state).ok);
   step('escapes', escapeVault(state).ok && state.flags.escaped);
-  step('exactly 4 rotations', state.rotations === 4);
-  step('wren oil exact (7-4-1+4=6)', state.wrenOil === 6);
+  step('rotations match theme order', state.rotations === routeTurns(c.theme).pump);
+  step('wren oil exact 6 blazing in both orders', state.wrenOil === 6);
   step('blazing ending', endingTier(state) === 'blazing');
   step('feats sandbanker+blazing', featsFor(state).includes('sandbanker') && featsFor(state).includes('blazing'));
   record('dumpPump', state);
@@ -267,7 +281,7 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   step('weigh + keep oil', weighToken(state, c.tokenWeight, 'keep').ok
     && state.flags.lensCharged && state.flags.winchCharged);
   step('grit would burn here', lensGritBurnsHere(state));
-  step('turn 3 to lens wall instead', rotateVault(state, dir).ok);
+  rotateTo(state, c.lensAt);
   step('grit washes free on lens wall', !lensGritBurnsHere(state));
   step('key fell free to floor', state.flags.keyStage === 2 && !state.flags.leapt);
   step('lens reads, no burn', readChartThroughLens(state).ok && !state.flags.lensBurned && state.wrenOil === 3);
@@ -275,8 +289,8 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
   step('winch door opens sideways', doorCanOpenHere(state) && turnBrassKey(state).ok && state.flags.winchHauled);
   step('escapes sideways', escapeVault(state).ok && state.flags.escaped);
-  step('exactly 3 rotations', state.rotations === 3);
-  step('wren oil exact (7-3-1=3)', state.wrenOil === 3);
+  step('rotations match theme order', state.rotations === routeTurns(c.theme).winch);
+  step('wren oil exact 3 thread in both orders', state.wrenOil === 3);
   step('thread ending', endingTier(state) === 'thread');
   step('feats sandbanker+winchwright', featsFor(state).includes('sandbanker') && featsFor(state).includes('winchwright'));
   record('dumpWinch', state);
@@ -296,7 +310,7 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
   step('door opens overhead', turnBrassKey(state).ok);
   step('escapes', escapeVault(state).ok && state.flags.escaped);
-  step('exactly 2 rotations', state.rotations === 2);
+  step('rotations match theme order', state.rotations === routeTurns(c.theme).leap);
   step('thread ending', endingTier(state) === 'thread');
   step('feats sandbanker+bare+burner', featsFor(state).includes('sandbanker')
     && featsFor(state).includes('bare-leap') && featsFor(state).includes('lens-burner'));
@@ -307,9 +321,9 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
 for (const route of ['pump', 'winch', 'leap', 'dumpPump', 'dumpWinch', 'dumpLeap']) {
   check(`${route} route escapes every seeded room`, routeStats[route].escaped === SEEDED_ROOM_COUNT);
 }
-check('pump rotations all 4', JSON.stringify(routeStats.pump.rotations) === '{"4":55296}');
-check('winch rotations all 3', JSON.stringify(routeStats.winch.rotations) === '{"3":55296}');
-check('leap rotations all 2', JSON.stringify(routeStats.leap.rotations) === '{"2":55296}');
+check('pump rotations split 4 classic / 5 long', JSON.stringify(routeStats.pump.rotations) === '{"4":27648,"5":27648}');
+check('winch rotations split 3 classic / 4 long', JSON.stringify(routeStats.winch.rotations) === '{"3":27648,"4":27648}');
+check('leap rotations split 2 classic / 3 long', JSON.stringify(routeStats.leap.rotations) === '{"2":27648,"3":27648}');
 check('pump oil all 5 bright',
   JSON.stringify(routeStats.pump.oil) === '{"5":55296}'
   && JSON.stringify(routeStats.pump.tiers) === '{"bright":55296}');
@@ -319,16 +333,16 @@ check('winch oil all 4 dim',
 check('leap oil splits by sand cushion',
   routeStats.leap.oil[4] === 27648 && routeStats.leap.oil[3] === 27648
   && routeStats.leap.tiers.dim === 27648 && routeStats.leap.tiers.thread === 27648);
-check('dumpPump rotations all 4, oil all 6 blazing',
-  JSON.stringify(routeStats.dumpPump.rotations) === '{"4":55296}'
+check('dumpPump rotations split 4/5, oil all 6 blazing',
+  JSON.stringify(routeStats.dumpPump.rotations) === '{"4":27648,"5":27648}'
   && JSON.stringify(routeStats.dumpPump.oil) === '{"6":55296}'
   && JSON.stringify(routeStats.dumpPump.tiers) === '{"blazing":55296}');
-check('dumpWinch rotations all 3, oil all 3 thread',
-  JSON.stringify(routeStats.dumpWinch.rotations) === '{"3":55296}'
+check('dumpWinch rotations split 3/4, oil all 3 thread',
+  JSON.stringify(routeStats.dumpWinch.rotations) === '{"3":27648,"4":27648}'
   && JSON.stringify(routeStats.dumpWinch.oil) === '{"3":55296}'
   && JSON.stringify(routeStats.dumpWinch.tiers) === '{"thread":55296}');
-check('dumpLeap rotations all 2, oil all 1 thread',
-  JSON.stringify(routeStats.dumpLeap.rotations) === '{"2":55296}'
+check('dumpLeap rotations split 2/3, oil all 1 thread',
+  JSON.stringify(routeStats.dumpLeap.rotations) === '{"2":27648,"3":27648}'
   && JSON.stringify(routeStats.dumpLeap.oil) === '{"1":55296}'
   && JSON.stringify(routeStats.dumpLeap.tiers) === '{"thread":55296}');
 // the second decision in one line: dumping buys +1 blazing pip on the
@@ -345,8 +359,19 @@ check('ending tiers blazing/bright/dim/thread all from good play',
 // room themes: four skins derived from counted factors, all reachable
 {
   const themes = new Set();
-  for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) themes.add(decodeSeed(seed).theme.id);
+  const orders = {};
+  for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
+    const c = decodeSeed(seed);
+    themes.add(c.theme.id);
+    orders[c.theme.order] = (orders[c.theme.order] || 0) + 1;
+    // long order really swaps the walls; classic really does not
+    const scaleStep = mod4((c.scaleAt - c.doorOrientation) * c.chainDirection);
+    const lensStep = mod4((c.lensAt - c.doorOrientation) * c.chainDirection);
+    if (c.theme.order === 'long' && !(lensStep === 2 && scaleStep === 3)) check(`seed ${seed} long order walls`, false);
+    if (c.theme.order === 'classic' && !(scaleStep === 2 && lensStep === 3)) check(`seed ${seed} classic order walls`, false);
+  }
   check('4 room themes reachable from seed factors', themes.size === 4);
+  check('lock orders split half classic / half long', orders.classic === 27648 && orders.long === 27648);
 }
 // the trade-off in one line: every turn saved costs exactly one pip
 check('turn-for-pip trade-off exact',
@@ -375,9 +400,10 @@ check('turn-for-pip trade-off exact',
   const s = createGameState(18436, 1); // clockwise chain
   const c = s.config;
   readChart(s); tryDialSequence(s, c.symbolOrder); installCrank(s);
-  rotateVault(s, 1); takeDrawerLoot(s); rotateVault(s, 1);
+  rotateVault(s, 1); takeDrawerLoot(s);
+  while (((s.orientation % 4) + 4) % 4 !== c.scaleAt) rotateVault(s, 1);
   check('cushion before turn-back', sandCushioned(s) && leapOilCost(s) === 1);
-  for (let i = 0; i < 4; i++) rotateVault(s, -1); // full counter circle, arriving upside-down counter
+  for (let i = 0; i < 4; i++) rotateVault(s, -1); // full counter circle, arriving at scale counter
   check('sand poured off after counter arrival',
     ((s.orientation % 4) + 4) % 4 === c.scaleAt && !sandCushioned(s) && leapOilCost(s) === 2);
 }
@@ -451,7 +477,7 @@ function playDepthOpening(seed, seal, tool) {
     if (!chooseTool(state, tool).ok) check(`seed ${seed} tool ${tool} taken at drawer`, false);
     if (!useTool(state, WREN_OIL_MAX).ok) check(`seed ${seed} tool ${tool} spent in window`, false);
   }
-  rotateVault(state, dir); // turn 2: scale wall, key falls to ledge
+  while (((state.orientation % 4) + 4) % 4 !== c.scaleAt) rotateVault(state, dir); // scale wall, key falls
   return { state, c, dir };
 }
 function playDepthRoute(seed, seal, tool, route) {
@@ -462,14 +488,14 @@ function playDepthRoute(seed, seal, tool, route) {
   const kind = route.toLowerCase().endsWith('pump') ? 'pump' : 'keep';
   weighToken(state, c.tokenWeight, kind);
   if (route.toLowerCase().endsWith('pump')) {
-    rotateVault(state, dir);
+    rotateTo(state, c.lensAt);
     readChartThroughLens(state);
     takeBrassKey(state);
     tryKeypadCode(state, c.keypadCode);
-    rotateVault(state, -dir); // back overhead: door wall = scale wall
+    rotateTo(state, c.doorAt); // back overhead: door wall = scale wall
     turnBrassKey(state);
   } else if (route.toLowerCase().endsWith('winch')) {
-    rotateVault(state, dir);
+    rotateTo(state, c.lensAt);
     readChartThroughLens(state);
     takeBrassKey(state);
     tryKeypadCode(state, c.keypadCode);
@@ -504,8 +530,8 @@ for (const seal of SEAL_ORDER) {
       const s = depthStats[key];
       check(`${key} escapes every seeded room`, s.escaped === SEEDED_ROOM_COUNT);
       check(`${key} forecast exact on every seed`, s.forecastMiss === 0);
-      check(`${key} turns all ${DEPTH_TURNS[route]}`,
-        JSON.stringify(s.turns) === JSON.stringify({ [DEPTH_TURNS[route]]: SEEDED_ROOM_COUNT }));
+      check(`${key} turns split classic/long`,
+        JSON.stringify(s.turns) === JSON.stringify({ [DEPTH_TURNS[route]]: SEEDED_ROOM_COUNT / 2, [DEPTH_TURNS[route] + 1]: SEEDED_ROOM_COUNT / 2 }));
     }
   }
 }
@@ -517,7 +543,7 @@ for (const seal of SEAL_ORDER) {
     st.flags.tokenTaken = true;
     chooseSeal(st, seal);
     if (tool !== 'none') { chooseTool(st, tool); useTool(st, WREN_OIL_MAX); }
-    return Object.fromEntries(ROUTE_DEFS.map((r) => [r.id, forecastRoute(st, r, true, 7, WREN_OIL_MAX)]));
+    return Object.fromEntries(ROUTE_DEFS.map((r) => [r.id, forecastRoute(st, r, true, st.startOil, WREN_OIL_MAX)]));
   };
   const bySeal = Object.fromEntries(SEAL_ORDER.map((s) => [s, probe(s, 'none')]));
   for (const seal of SEAL_ORDER) {
@@ -530,13 +556,24 @@ for (const seal of SEAL_ORDER) {
     check(`tool ${tool} beats carrying nothing somewhere`, owns);
     const costs = DEPTH_ROUTES.some((route) => byTool[tool][route] < byTool.none[route]);
     // Ember and boots pay in oil on some route; the prism pays upfront
-    // (−1 split before its +1 flare) and in the tool slot it occupies.
+    // (−1 split before its +2 flare) and in the tool slot it occupies.
     check(`tool ${tool} pays a real price somewhere`, tool === 'glass-prism' ? TOOL_DEFS['glass-prism'].oilCost > 0 : costs);
   }
   // Headline cells, stated plainly so a price drift cannot hide.
   check('glass pump blazes without dumping', bySeal.glass.pump === 6 && bySeal.bare.pump === 5 && bySeal.iron.pump === 4);
   check('iron leap lands soft even dumped', depthStats['iron/none/dumpLeap'].oil[2] === SEEDED_ROOM_COUNT);
   check('bare winch stays the balanced best', bySeal.bare.winch === 4 && bySeal.iron.winch === 3 && bySeal.glass.winch === 3);
+  check('prism nets +1 on pump (split -1, flare +2)', byTool['glass-prism'].pump === byTool.none.pump + 1);
+  check('ember still owns keep routes over prism', byTool['ember-flask'].winch > byTool['glass-prism'].winch);
+  check('boots still own bare leap over prism', (() => {
+    const st = createGameState(18436, 1); st.flags.tokenTaken = true;
+    chooseSeal(st, 'glass'); chooseTool(st, 'iron-shod'); useTool(st, WREN_OIL_MAX);
+    const shod = forecastRoute(st, ROUTE_DEFS.find((r) => r.id === 'leap'), true, st.startOil, WREN_OIL_MAX);
+    const st2 = createGameState(18436, 1); st2.flags.tokenTaken = true;
+    chooseSeal(st2, 'glass'); chooseTool(st2, 'glass-prism'); useTool(st2, WREN_OIL_MAX);
+    const prism = forecastRoute(st2, ROUTE_DEFS.find((r) => r.id === 'leap'), true, st2.startOil, WREN_OIL_MAX);
+    return shod > prism;
+  })());
 }
 // Guards: commitment windows and one-of-each rules refuse cleanly.
 {
@@ -550,9 +587,24 @@ for (const seal of SEAL_ORDER) {
   const late = createGameState(42, 1);
   readChart(late); tryDialSequence(late, late.config.symbolOrder); installCrank(late);
   rotateVault(late, late.config.chainDirection); takeDrawerLoot(late);
-  rotateVault(late, late.config.chainDirection); // scale wall, key fallen
+  while (((late.orientation % 4) + 4) % 4 !== late.config.scaleAt) rotateVault(late, late.config.chainDirection);
   check('seal refused after scale turn', !chooseSeal(late, 'iron').ok);
   check('tool refused after scale turn', !chooseTool(late, 'ember-flask').ok);
+}
+// Clean lens is not a charged lens: glass/prism + pump must NOT read the
+// code at the scale wall (that was a 2-turn blazing exploit in R5).
+for (const [seal, tool] of [['glass', 'none'], ['bare', 'glass-prism']]) {
+  const { state, c } = playDepthOpening(18436, seal, tool);
+  weighToken(state, c.tokenWeight, 'pump');
+  check(`${seal}/${tool} pump read refused at scale wall`, !readChartThroughLens(state).ok && !state.flags.lensRead);
+  rotateTo(state, c.lensAt);
+  check(`${seal}/${tool} pump read works on lens wall`, readChartThroughLens(state).ok);
+}
+// Long-order escape earns its feat from a real played route.
+{
+  const longLeap = playDepthRoute(18437, 'bare', 'none', 'leap');
+  check('long-order feat from escape', depthFeatsFor(longLeap).includes('long-order')
+    && longLeap.rotations === 3 && longLeap.flags.escaped);
 }
 // Legacy: last escape's lamp rewrites the next vault, visibly.
 {
@@ -610,12 +662,12 @@ check('all game modules parse', parsed >= 9);
 
 console.log(
   `QUARTERTURN simulation: 6 routes x ${SEEDED_ROOM_COUNT} seeded rooms escaped `
-  + `(pump ${routeStats.pump.escaped} in 4 turns/oil ${JSON.stringify(routeStats.pump.oil)}/${JSON.stringify(routeStats.pump.tiers)}, `
-  + `winch ${routeStats.winch.escaped} in 3 turns/oil ${JSON.stringify(routeStats.winch.oil)}/${JSON.stringify(routeStats.winch.tiers)}, `
-  + `leap ${routeStats.leap.escaped} in 2 turns/oil ${JSON.stringify(routeStats.leap.oil)}/${JSON.stringify(routeStats.leap.tiers)}, `
-  + `dump+pump ${routeStats.dumpPump.escaped} in 4 turns/oil ${JSON.stringify(routeStats.dumpPump.oil)}/${JSON.stringify(routeStats.dumpPump.tiers)}, `
-  + `dump+winch ${routeStats.dumpWinch.escaped} in 3 turns/oil ${JSON.stringify(routeStats.dumpWinch.oil)}/${JSON.stringify(routeStats.dumpWinch.tiers)}, `
-  + `dump+leap ${routeStats.dumpLeap.escaped} in 2 turns/oil ${JSON.stringify(routeStats.dumpLeap.oil)}/${JSON.stringify(routeStats.dumpLeap.tiers)}), `
-  + `depth 72 seal/tool/route plans x ${SEEDED_ROOM_COUNT} escaped forecast-exact, BFS minimums pump 4 / winch 3 / leap 2 (both handednesses), ${parsed} modules parsed, failures=${failures}`,
+  + `(pump ${routeStats.pump.escaped} turns ${JSON.stringify(routeStats.pump.rotations)}/oil ${JSON.stringify(routeStats.pump.oil)}/${JSON.stringify(routeStats.pump.tiers)}, `
+  + `winch ${routeStats.winch.escaped} turns ${JSON.stringify(routeStats.winch.rotations)}/oil ${JSON.stringify(routeStats.winch.oil)}/${JSON.stringify(routeStats.winch.tiers)}, `
+  + `leap ${routeStats.leap.escaped} turns ${JSON.stringify(routeStats.leap.rotations)}/oil ${JSON.stringify(routeStats.leap.oil)}/${JSON.stringify(routeStats.leap.tiers)}, `
+  + `dump+pump ${routeStats.dumpPump.escaped} turns ${JSON.stringify(routeStats.dumpPump.rotations)}/oil ${JSON.stringify(routeStats.dumpPump.oil)}/${JSON.stringify(routeStats.dumpPump.tiers)}, `
+  + `dump+winch ${routeStats.dumpWinch.escaped} turns ${JSON.stringify(routeStats.dumpWinch.rotations)}/oil ${JSON.stringify(routeStats.dumpWinch.oil)}/${JSON.stringify(routeStats.dumpWinch.tiers)}, `
+  + `dump+leap ${routeStats.dumpLeap.escaped} turns ${JSON.stringify(routeStats.dumpLeap.rotations)}/oil ${JSON.stringify(routeStats.dumpLeap.oil)}/${JSON.stringify(routeStats.dumpLeap.tiers)}), `
+  + `depth 72 seal/tool/route plans x ${SEEDED_ROOM_COUNT} escaped forecast-exact, theme lock orders classic 27648 (4/3/2 turns) + long 27648 (5/4/3, lens wall before scale, +1 start pip), BFS minimums per order, ${parsed} modules parsed, failures=${failures}`,
 );
 process.exitCode = failures === 0 ? 0 : 1;

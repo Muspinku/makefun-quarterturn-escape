@@ -4,7 +4,7 @@
 // lamp swing and particles. Screenshot-first: dense, readable, no empty air.
 import { ROOM, ROOM_CENTER, FURNITURE, clueSpotPoint, roomHotspots, roomToScreen } from './room.js';
 import { INVENTORY_BAR, INVENTORY_SLOTS, inventorySlotRect, drawItemIcon, itemName, ITEM_DEFS } from './inventory.js';
-import { drawDialPanel, drawKeypadPanel, drawScalePanel, drawDialSymbol, roundRect } from './locks.js';
+import { drawDialPanel, drawKeypadPanel, drawScalePanel, drawDialSymbol, roundRect, DIAL_PANEL, KEYPAD_PANEL, SCALE_PANEL } from './locks.js';
 import {
   locksOpened, objectiveFor, elapsedSeconds, formatClock, wrenLine,
   endingLine, storyLine, leapOilCost, sandCushioned, routeLabel,
@@ -46,9 +46,9 @@ function panelBox(ctx, x, y, w, h) {
 // inside the room frame — so a label can never clip off an edge, hide
 // behind loose objects, or render upside-down. Ever.
 let labelQueue = null;
-function uprightLabel(ctx, view, x, y, text, { size = 14, color = INK, pill = true, screen = false } = {}) {
+function uprightLabel(ctx, view, x, y, text, { size = 14, color = INK, pill = true, screen = false, minor = false } = {}) {
   if (labelQueue) {
-    labelQueue.push({ x, y, text, size, color, pill, screen });
+    labelQueue.push({ x, y, text, size, color, pill, screen, minor });
     return;
   }
   ctx.save();
@@ -70,8 +70,14 @@ function uprightLabel(ctx, view, x, y, text, { size = 14, color = INK, pill = tr
   ctx.textAlign = 'left';
 }
 
-function flushLabels(ctx, view) {
-  const queue = labelQueue ?? [];
+function flushLabels(ctx, view, state) {
+  const panelRect = view.panel === 'scale' ? SCALE_PANEL : view.panel === 'dial' ? DIAL_PANEL : view.panel === 'keypad' ? KEYPAD_PANEL : null;
+  const queue = (labelQueue ?? []).filter((label) => {
+    // Ending frame stays clean: secondary labels retire once the door is
+    // open, so EXIT + Wren + ladder own the shot (R5 shot4 label stack).
+    if (state && state.flags.doorOpen && label.minor) return false;
+    return true;
+  });
   labelQueue = null;
   // place every label first, clamped inside the room, then push apart
   // any that collide — no label may clip an edge or sit on another
@@ -86,6 +92,13 @@ function flushLabels(ctx, view) {
       y: Math.min(ROOM.y + ROOM.size - 8, Math.max(ROOM.y + label.size + 10, pos.y)),
     };
   });
+  // A label that would sit under an open panel is dropped, never clipped
+  // by the panel edge (R5 shot3 WREN/SCALE labels cut by the scale panel).
+  const visible = panelRect
+    ? placed.filter((l) => l.x + l.w / 2 < panelRect.x - 4 || l.x - l.w / 2 > panelRect.x + panelRect.w + 4
+        || l.y + 6 < panelRect.y - 4 || l.y - l.size - 5 > panelRect.y + panelRect.h + 4)
+    : [...placed];
+  placed.length = 0; placed.push(...visible);
   for (let pass = 0; pass < 24; pass++) {
     let moved = false;
     for (let i = 0; i < placed.length; i++) {
@@ -200,7 +213,7 @@ function drawDepthRail(ctx, state, meta) {
   ctx.fillText(legacy.name, DEPTH_RAIL.x + DEPTH_RAIL.w - 8, DEPTH_RAIL.y + 20);
   ctx.textAlign = 'center';
   const sealSub = { iron: 'soft leap', glass: 'pump +2', bare: 'old prices' };
-  const toolSub = { 'ember-flask': '+2 · pump −3', 'iron-shod': 'free leap', 'glass-prism': 'lens clean' };
+  const toolSub = { 'ember-flask': '+2 · pump −3', 'iron-shod': 'free leap', 'glass-prism': 'flare +2' };
   for (const btn of depthButtons()) {
     const isSeal = btn.kind === 'seal';
     const chosen = isSeal ? d.seal === btn.key : d.tool === btn.key;
@@ -223,24 +236,27 @@ function drawDepthRail(ctx, state, meta) {
     ctx.fillText(sub, btn.rect.x + btn.rect.w / 2, btn.rect.y + 26);
   }
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'bold 11.5px Georgia, serif';
-  const fitForecast = (text) => {
-    let size = 11.5;
-    ctx.font = `bold ${size}px Georgia, serif`;
-    while (ctx.measureText(text).width > DEPTH_RAIL.w - 14 && size > 8.5) {
-      size -= 0.5;
-      ctx.font = `bold ${size}px Georgia, serif`;
-    }
-    return text;
-  };
   const heap = !state.flags.sandDumped && state.sandSide > 0;
+  // Forecast gets its own big line (R5 micro-text lesson): numbers first,
+  // readable at thumbnail size; lock order of this theme under it.
+  ctx.fillStyle = '#ffe9a8';
+  ctx.font = 'bold 13px Georgia, serif';
   const line = state.flags.lensRead
-    ? `lens-read code: ${state.config.keypadCode} · ${forecastLine(state, heap, state.startOil || 7, 8)}`
+    ? `CODE ${state.config.keypadCode} · ${forecastLine(state, heap, state.startOil || 7, 8)}`
     : (d.seal || d.tool)
-      ? `forecast: ${forecastLine(state, heap, state.startOil || 7, 8)}`
-      : 'seal + tool re-price every route — commit before the scale turn';
-  ctx.fillText(fitForecast(line), DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 6);
+      ? `FORECAST ${forecastLine(state, heap, state.startOil || 7, 8)}`
+      : 'seal + tool re-price every route';
+  let fSize = 13;
+  while (ctx.measureText(line).width > DEPTH_RAIL.w - 14 && fSize > 10) {
+    fSize -= 0.5;
+    ctx.font = `bold ${fSize}px Georgia, serif`;
+  }
+  ctx.fillText(line, DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 22);
+  ctx.fillStyle = '#ffb27a';
+  ctx.font = 'bold italic 11.5px Georgia, serif';
+  ctx.fillText(state.config.theme.order === 'long'
+    ? 'LONG ORDER: lens before scale · +1 turn/oil'
+    : 'CLASSIC ORDER: scale wall before lens', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 7);
 }
 
 function drawLeftPanel(ctx, state, meta) {
@@ -301,17 +317,18 @@ function drawLeftPanel(ctx, state, meta) {
   }
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 17px Georgia, serif';
-  ctx.fillText('OBJECTIVE', 36, 490);
+  ctx.fillText('OBJECTIVE', 36, 502);
   ctx.fillStyle = INK;
-  ctx.font = '15.5px Georgia, serif';
-  wrapText(ctx, objectiveFor(state).replace('Objective: ', ''), 36, 508, 260, 18, 3);
+  ctx.font = 'bold 16px Georgia, serif';
+  wrapText(ctx, objectiveFor(state).replace('Objective: ', ''), 36, 522, 260, 19, 3);
   ctx.fillStyle = '#ffe9a8';
   ctx.font = 'italic 14.5px Georgia, serif';
-  wrapText(ctx, state.message, 36, 564, 260, 17, 2);
+  wrapText(ctx, state.message, 36, 580, 260, 17, 2);
   ctx.fillStyle = MIST;
-  ctx.font = '14.5px Georgia, serif';
-  ctx.fillText(`Escapes ${meta.escapes} · scratches ${meta.scratches} · lifetime turns ${meta.lifetimeRotations || 0}`, 36, 618);
-  ctx.fillText(meta.bestRotations ? `Best: ${meta.bestRotations} turns · ${formatClock(meta.bestTime || 0)} · brightest lamp ${meta.brightestOil ?? '—'}` : 'No escape yet. The wall is listening.', 36, 600);
+  ctx.font = '13.5px Georgia, serif';
+  ctx.fillText(meta.bestRotations
+    ? `Best ${meta.bestRotations} turns · ${formatClock(meta.bestTime || 0)} · escapes ${meta.escapes} · scratches ${meta.scratches}`
+    : `Escapes ${meta.escapes} · scratches ${meta.scratches} · no escape yet`, 36, 616);
 }
 
 function drawButton(ctx, btn, view, enabled, sub) {
@@ -408,9 +425,9 @@ function drawRightPanel(ctx, state, view, meta) {
   const earnedEver = new Set([...(meta.feats || []), ...earnedNow]);
   ctx.fillStyle = GOLD; ctx.font = 'bold 14px Georgia, serif';
   ctx.fillText(`FEATS ${earnedEver.size}/${FEAT_DEFS.length} · DEPTH ${new Set([...(meta.depthFeats||[]),...depthFeatsFor(state)]).size}/${DEPTH_FEAT_DEFS.length}`, 918, 540);
-  ctx.fillStyle = MIST; ctx.font = 'italic 12.5px Georgia, serif';
+  ctx.fillStyle = MIST; ctx.font = 'italic 11px Georgia, serif';
   ctx.textAlign = 'right';
-  ctx.fillText(state.config.theme.name, 1246, 540);
+  ctx.fillText(`${state.config.theme.id.toUpperCase()} · ${state.config.theme.order.toUpperCase()} ORDER`, 1246, 540);
   ctx.textAlign = 'left';
   FEAT_DEFS.forEach((feat, i) => {
     const fx = 918 + (i % 4) * 84;
@@ -535,7 +552,7 @@ function drawRoomWalls(ctx, state, meta, view) {
   ctx.fillRect(0, 514, 552, 38);
   ctx.strokeStyle = '#4a3018'; ctx.lineWidth = 2;
   for (let x = 0; x < 552; x += 46) { ctx.beginPath(); ctx.moveTo(x, 514); ctx.lineTo(x + 18, 552); ctx.stroke(); }
-  uprightLabel(ctx, view, 276, 540, '— THIS SIDE WAS DOWN, ONCE —', { size: 13, color: GOLD });
+  uprightLabel(ctx, view, 276, 540, '— THIS SIDE WAS DOWN, ONCE —', { size: 13, color: GOLD, minor: true });
   // pipes along the left wall
   ctx.strokeStyle = '#8a6a35'; ctx.lineWidth = 13;
   ctx.beginPath(); ctx.moveTo(18, 40); ctx.lineTo(18, 512); ctx.stroke();
@@ -550,7 +567,7 @@ function drawRoomWalls(ctx, state, meta, view) {
   ctx.beginPath(); ctx.arc(62, 54, 25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.strokeStyle = '#a63d40'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(62, 54); ctx.lineTo(62 + Math.cos(state.orientation * 1.7) * 17, 54 + Math.sin(state.orientation * 1.7) * 17); ctx.stroke();
-  uprightLabel(ctx, view, 62, 96, 'GRAVITY', { size: 10, color: INK });
+  uprightLabel(ctx, view, 62, 96, 'GRAVITY', { size: 10, color: INK, minor: true });
   // tally scratches: every escape, kept forever
   ctx.strokeStyle = 'rgba(244,234,213,0.85)';
   ctx.lineWidth = 2.4;
@@ -563,7 +580,7 @@ function drawRoomWalls(ctx, state, meta, view) {
     else { ctx.beginPath(); ctx.moveTo(sx, gy); ctx.lineTo(sx, gy + 16); ctx.stroke(); }
   }
   if (scratches > 0) {
-    uprightLabel(ctx, view, 150, 198, 'your scratches', { size: 11, color: 'rgba(244,234,213,0.9)', pill: false });
+    uprightLabel(ctx, view, 150, 198, 'your scratches', { size: 11, color: 'rgba(244,234,213,0.9)', pill: false, minor: true });
   }
 }
 
@@ -677,7 +694,7 @@ function drawSandTank(ctx, state, view) {
     ctx.moveTo(t.x + t.w / 2 + 9, t.y + 14); ctx.lineTo(t.x + t.w / 2 - 9, t.y + 30);
     ctx.stroke();
     uprightLabel(ctx, view, t.x + t.w / 2, t.y + t.h - 8,
-      'FLICKER PAID · PUMP +4', { size: 10.5, color: '#ffb27a' });
+      'FLICKER PAID · PUMP +4', { size: 10.5, color: '#ffb27a', minor: true });
     return;
   }
   // the heap: side follows the last turn's direction, over a sand level
@@ -883,7 +900,7 @@ function drawSafe(ctx, state, view) {
     ctx.fillStyle = '#07181e';
     roundRect(ctx, s.x + 14, s.y + 14, s.w - 28, s.h - 28, 9); ctx.fill();
     uprightLabel(ctx, view, s.x + 56, s.y + 40, 'SAFE · OPEN', { size: 14, color: GOLD });
-    uprightLabel(ctx, view, s.x + 56, s.y + 112, 'the crank was here', { size: 12, color: MIST });
+    uprightLabel(ctx, view, s.x + 56, s.y + 112, 'the crank was here', { size: 12, color: MIST, minor: true });
     ctx.fillStyle = '#31454f';
     ctx.strokeStyle = GOLD; ctx.lineWidth = 2.6;
     roundRect(ctx, s.x + s.w - 18, s.y + 8, 26, s.h - 16, 8); ctx.fill(); ctx.stroke();
@@ -927,7 +944,7 @@ function drawDeskDrawerChest(ctx, state, view) {
   ctx.fillRect(chx, chy, ch.w, 15);
   ctx.fillStyle = GOLD;
   ctx.fillRect(chx + ch.w / 2 - 9, chy + 13, 18, 20);
-  uprightLabel(ctx, view, chx + ch.w / 2, chy + 50, 'HEAVY', { size: 11, pill: false });
+  uprightLabel(ctx, view, chx + ch.w / 2, chy + 50, 'HEAVY', { size: 11, pill: false, minor: true });
   // desk + gravity drawer
   ctx.fillStyle = '#5c3d24';
   ctx.fillRect(d.x, d.y, d.w, 16);
@@ -1118,7 +1135,7 @@ function drawDoorAndKeypad(ctx, state, view) {
       roundRect(ctx, k.x + 5 + c * 10, k.y + 28 + r * 15, 8, 11, 2.4); ctx.fill(); ctx.stroke();
     }
   }
-  uprightLabel(ctx, view, k.x + k.w / 2, k.y - 12, 'KEYPAD', { size: 10, color: GOLD });
+  uprightLabel(ctx, view, k.x + k.w / 2, k.y - 12, 'KEYPAD', { size: 10, color: GOLD, minor: true });
 }
 
 function drawLooseObject(ctx, item) {
@@ -1190,7 +1207,7 @@ function drawScale(ctx, state, view) {
   roundRect(ctx, 34, 6, 36, 26, 6); ctx.fill(); ctx.stroke();
   ctx.restore();
   // queued upright like every room label: never rotated, never covered
-  uprightLabel(ctx, view, cx + 52, beamY + 20, `OIL ${pumpPips(state)}→WREN`, { size: 10, color: '#ffe9a8' });
+  uprightLabel(ctx, view, cx + 52, beamY + 20, `OIL ${pumpPips(state)}→WREN`, { size: 10, color: '#ffe9a8', minor: true });
   // lens cage under the beam: the prize, visible from the first frame
   const cageX = cx;
   const cageY = s.y + 80;
@@ -1320,7 +1337,7 @@ function drawVault(ctx, state, view, meta) {
     ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(ROOM_CENTER.x, ROOM_CENTER.y, ringR * 0.72, 0, Math.PI * 2); ctx.stroke();
   }
-  flushLabels(ctx, view);
+  flushLabels(ctx, view, state);
   // the visual-sound word rides above the labels, top-left of the room
   const juiceWordT = view.juiceFrozen ?? (view.juiceWord ? (view.time - view.juiceAt) / 900 : 1);
   if (view.juiceWord && juiceWordT < 1) {
@@ -1398,9 +1415,9 @@ function drawVault(ctx, state, view, meta) {
     // dark outline pass so the brass reads against any wall
     ctx.shadowColor = 'rgba(6,18,22,0.85)';
     ctx.shadowBlur = 14;
-    drawItemIcon(ctx, 'brass-key', 0, 0, 176);
+    drawItemIcon(ctx, 'brass-key', 0, 0, 176 * (view.keyScale || 1));
     ctx.shadowBlur = 0;
-    drawItemIcon(ctx, 'brass-key', 0, 0, 176);
+    drawItemIcon(ctx, 'brass-key', 0, 0, 176 * (view.keyScale || 1));
     ctx.restore();
     const keyLabel = state.flags.keyStage === 1
       ? `LEAP FOR THE KEY? −${leapOilCost(state)} PIP${leapOilCost(state) === 1 ? '' : 'S'}${sandCushioned(state) ? ' · SAND CUSHION' : ' · BARE IRON'}`

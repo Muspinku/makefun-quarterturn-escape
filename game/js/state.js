@@ -20,7 +20,7 @@
 // the winch the better kept-oil route in every room, cushion or not.
 // Escape is always possible — even in her dark — but the ending
 // remembers what you spent.
-import { decodeSeed, mod4 } from './seed.js';
+import { decodeSeed, mod4, routeTurns } from './seed.js';
 import { depthFlags, depthCushioned, depthLeapCost, sealPumpDelta, lensReadsClean, legacyFor, depthStoryClause, depthObjective } from './depth.js';
 
 export const WREN_OIL_START = 7;
@@ -54,8 +54,11 @@ export function createGameState(seed, runNumber = 1, memory = null) {
     config,
     run: runNumber,
     orientation: config.doorOrientation, // quarter-turns the vault starts at
-    wrenOil: Math.min(WREN_OIL_MAX, WREN_OIL_START + (spareFlask ? 1 : 0) + legacy.startOilDelta),
-    startOil: Math.min(WREN_OIL_MAX, WREN_OIL_START + (spareFlask ? 1 : 0) + legacy.startOilDelta),
+    // Long-order themes (foundry/glasshouse) start Wren +1 pip: their
+    // lens wall stands before the scale wall, so every route turns once
+    // more and her reservoir is built bigger to pay for that turn.
+    wrenOil: Math.min(WREN_OIL_MAX, WREN_OIL_START + (spareFlask ? 1 : 0) + legacy.startOilDelta + config.theme.startOilDelta),
+    startOil: Math.min(WREN_OIL_MAX, WREN_OIL_START + (spareFlask ? 1 : 0) + legacy.startOilDelta + config.theme.startOilDelta),
     spareFlask,
     memoryOrientation: memory && memory.escapes > 0 ? memory.lastOrientation : null,
     rotations: 0,
@@ -156,14 +159,15 @@ export function routeLabel(state) {
       ? 'SAND DUMPED · flicker −1 paid, pump +4 blazing, leap bare −2'
       : 'undecided — sand first, then the scale';
   }
+  const turns = routeTurns(state.config.theme);
   if (f.oilRoute === 'pump') {
     return f.sandDumped
-      ? 'SAND DUMPED + PUMPED · blazing 4-turn escape'
-      : 'PUMPED TO WREN · bright 4-turn escape';
+      ? `SAND DUMPED + PUMPED · blazing ${turns.pump}-turn escape`
+      : `PUMPED TO WREN · bright ${turns.pump}-turn escape`;
   }
   return f.sandDumped
-    ? 'SAND DUMPED + OIL KEPT · winch beats the bare leap'
-    : 'KEPT THE OIL · lens + winch charged, leap in 2';
+    ? `SAND DUMPED + OIL KEPT · winch (${turns.winch}) beats the bare leap`
+    : `KEPT THE OIL · lens + winch charged, leap in ${turns.leap}`;
 }
 
 // Feats earned this run, derived from what actually happened — shown as
@@ -281,26 +285,26 @@ export function objectiveFor(state) {
   if (f.escaped) return 'Escaped. The vault keeps your scratches.';
   if (!f.clueSeen) return 'Objective: read the star chart hiding in plain sight.';
   if (!f.safeOpen) return 'Objective: turn the safe dial in the chart\'s symbol order.';
-  if (!f.crankInstalled) return 'Objective: select the crank, then click the great ring to fit it.';
-  if (!f.drawerOpen) return `Objective: ROTATE to the drawer wall (${turnInstruction(state, c.drawerAt)}) — gravity opens it.`;
+  if (!f.crankInstalled) return 'Objective: select the crank, click the great ring to fit it.';
+  if (!f.drawerOpen) return `Objective: ROTATE to the drawer wall (${turnInstruction(state, c.drawerAt)}). Gravity opens it.`;
   if (!f.tokenTaken) return 'Objective: take the iron token and Wren\'s note from the drawer.';
   const depthObj = depthObjective(state);
   if (depthObj) return depthObj;
-  if (!f.scaleOpen) return `Objective: UPSIDE-DOWN (${turnInstruction(state, c.scaleAt)}) — decide the SAND (dump: flicker −1 now, pump +4, leap bare), then weigh + ROUTE the oil.`;
+  if (!f.scaleOpen) return `Objective: scale wall (${turnInstruction(state, c.scaleAt)}): SAND? dump −1, pump +4 — then weigh + ROUTE oil.`;
   if (!f.lensRead && f.lensCharged) {
     if (lensGritBurnsHere(state)) {
-      return 'Objective: grit coats the charged lens — read here and BURN 1 pip clear, or turn to the lens wall where porthole light washes it free (winch route).';
+      return 'Objective: grit on the lens — BURN 1 pip here, or turn to the lens wall, washed free.';
     }
     return f.keyTaken
-      ? 'Objective: the kept oil charges the lens — select it, read the chart on THIS wall. No turn needed.'
-      : `Objective: lens charged — read the chart here, then LEAP for the ledge key (−${leapOilCost(state)} pip${leapOilCost(state) === 1 ? '' : 's'}${sandCushioned(state) ? ', sand cushion' : ', bare iron'}) or turn to the lens wall.`;
+      ? 'Objective: lens charged — select it, read the chart on THIS wall.'
+      : `Objective: read the chart here, then LEAP for the key (−${leapOilCost(state)}${sandCushioned(state) ? ', sand' : ', iron'}) or turn on.`;
   }
-  if (!f.lensRead) return `Objective: turn to the lens wall (${turnInstruction(state, c.lensAt)}), select the brass lens, read the chart through it. The key falls again there.`;
-  if (!f.keyTaken && f.keyStage === 1) return `Objective: LEAP for the ledge key (−${leapOilCost(state)} pips) — or turn to the lens wall and let it fall free.`;
+  if (!f.lensRead) return `Objective: lens wall (${turnInstruction(state, c.lensAt)}): select the lens, read the chart. Key falls there.`;
+  if (!f.keyTaken && f.keyStage === 1) return `Objective: LEAP for the ledge key (−${leapOilCost(state)}) — or turn and let it fall free.`;
   if (!f.keyTaken) return 'Objective: pick up the brass key — it has fallen twice now.';
   if (!f.keypadOk) return 'Objective: key the lens-read code into the door keypad.';
-  if (!f.doorOpen && f.winchCharged) return 'Objective: the charged winch hauls the door open sideways — select the brass key, click the door on the lens wall, or turn upside-down.';
-  if (!f.doorOpen) return `Objective: turn UPSIDE-DOWN again (${turnInstruction(state, c.doorAt)}), select the brass key, open the ceiling door.`;
+  if (!f.doorOpen && f.winchCharged) return 'Objective: winch charged — key in door on the lens wall, sideways, or overhead.';
+  if (!f.doorOpen) return `Objective: door overhead (${turnInstruction(state, c.doorAt)}): brass key, open it.`;
   return 'Objective: climb through the open door. ESCAPE.';
 }
 

@@ -1,4 +1,4 @@
-# QUARTERTURN — gravity changes walls, every turn dims your sister Wren's lamp: seal IRON soft-leap or GLASS blazing-pump, take one tool, dump the sand or leap. 5 locks · 72 plans · 55,296 rooms.
+# QUARTERTURN — gravity changes walls, every turn dims your sister Wren's lamp: theme flips the lock order, seal IRON or GLASS, take one tool, dump sand or leap. 5 locks · 72 plans · 55,296 rooms.
 
 [![make.fun](https://make.fun/badge/best-escape-room-game-20261221-1600.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
 [![rank](https://make.fun/badge/best-escape-room-game-20261221-1600/Muspinku/makefun-quarterturn-escape/rank.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
@@ -59,8 +59,8 @@ before you weigh, only pumping earns it back, it buys the only
 blazing ending, kills the cushion, and makes the **winch beat the leap
 in every dumped room** (3 pips against 1), because the winch route
 turns to the lens wall where the grit washes free. BFS over the chain
-proves each route's turn count is its minimum: the safe path can never
-beat four turns, and no route softlocks, even at zero pips. Eight feats
+proves each route's turn count is its minimum in both lock orders
+(the safe path can never beat four turns classic, five long), and no route softlocks, even at zero pips. Eight feats
 (SANDBANKER, BLAZING, WINCHWRIGHT, CUSHION LEAP…) light up in the HUD
 as the run earns them and are kept forever.
 
@@ -73,20 +73,22 @@ prices every option and forecasts all three route families live:
 - **Seal IRON first** — every leap lands soft, even bare or dumped;
   the price is a weaker pump (−1) and winch strain (−1 pip).
 - **Seal GLASS first** — the pump blazes (+2, no dump needed) and the
-  lens reads clean on any wall; the price is a bare leap and a seal
+  lens reads grit-free; the price is a bare leap and a seal
   crack (−1 flicker) on the next turn.
 - **Refuse both (BARE)** — old prices, the best winch and dump-pump.
 - **Take ONE tool** from the drawer; the other two are lost for the
   run: EMBER FLASK (+2 pips now, melts the cushion, pump −3),
   IRON-SHOD BOOTS (free leap, pump −1, winch strain −1), or GLASS
-  PRISM (lens reads any wall grit-free, split −1 now, flare +1 on
-  the read). Carrying a tool out unused is its own feat.
+  PRISM (grit-proof lens read, split −1 now, flare +2 on the read —
+  net +1, the pump specialist). Carrying a tool out unused is its
+  own feat. A clean lens waives grit only; it never replaces kept
+  oil or the lens wall.
 - **Legacy between runs** — how bright Wren's lamp was when you
   climbed out changes the next vault: a blazing escape leaves an
   EMBER GIFT (+1 pip, glass polished, no crack), a thread escape
   leaves CRACKED GLASS (the glass seal is locked next run, visibly),
   bright leaves STEADY HAND (prism splits no light), dark leaves a
-  spare flask. Six depth feats track the combinations.
+  spare flask. Seven depth feats track the combinations.
 
 3 seals × 4 tool choices × 6 routes = **72 plans**, and the simulator
 plays every one over all 55,296 seeds (3,981,312 runs): all escape,
@@ -100,7 +102,12 @@ places × 4 starting orientations × 2 chain handednesses × 3 token weights
 = 55,296 rooms**, each with its own keypad code and one of four room
 themes (teal vault, rust foundry, violet observatory, green glasshouse —
 derived from the counted clue/key factors, so the scope claim stays
-honest). A headless simulation plays all six routes through every room
+honest). The theme also flips the lock order itself: vault and
+observatory walk drawer → scale → lens → door (routes in 4/3/2 turns),
+while foundry and glasshouse are long-order rooms — the lens wall
+stands before the scale wall, every route turns once more (5/4/3),
+and Wren's bigger reservoir starts +1 pip to pay for that turn. Same
+oil endings, a genuinely reordered chain, half the rooms each way. A headless simulation plays all six routes through every room
 — 6 × 55,296 escapes, exact lamp accounting, ending distribution
 blazing/bright/dim/thread by route and sand decision
 (`node --experimental-vm-modules tools/simulate.mjs`).

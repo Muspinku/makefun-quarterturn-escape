@@ -115,8 +115,8 @@ export const TOOL_DEFS = {
     id: 'glass-prism',
     name: 'GLASS PRISM',
     short: 'PRISM',
-    promise: 'lens reads any wall, no grit',
-    price: 'splits −1 · flares +1 on read',
+    promise: 'grit-proof read · flares +2',
+    price: 'splits −1 now, flares +2 on read',
     oilGain: 0,
     meltsCushion: false,
     freeLeap: false,
@@ -310,8 +310,8 @@ export function useTool(state, oilMax) {
       ok: true,
       gained: -cost,
       message: cost
-        ? 'Prism raised: her light splits −1 pip, and the lens will read on any wall, grit or none.'
-        : 'Prism raised: Wren trimmed it true — no light split, lens reads on any wall.',
+        ? 'Prism raised: her light splits −1 pip now — the lens read will flare +2 back, grit or none.'
+        : 'Prism raised: Wren trimmed it true — no light split, and the read flares +2.',
     };
   }
   d.toolArmed = true;
@@ -406,6 +406,10 @@ export function forecastRoute(state, route, heapCushioned, startOil, oilMax) {
   let oil = cap(startOil - 1);
   if (tool && tool.id === 'ember-flask') oil = cap(oil + tool.oilGain);
   if (tool && tool.id === 'glass-prism') oil = cap(oil - (legacyDef(state).prismFree ? 0 : tool.oilCost));
+  // Long lock order: the lens wall stands before the scale wall, so the
+  // chain turns one extra time to reach the scale (the theme's +1 start
+  // pip is already inside startOil, paying for exactly this turn).
+  if (state.config.theme.order === 'long') oil = cap(oil - 1);
   oil = cap(oil - 1);
   if (seal && seal.crackFlicker && !legacyDef(state).crackWaived) oil = cap(oil - seal.crackFlicker);
   if (route.dumped) oil = cap(oil - 1);
@@ -414,11 +418,11 @@ export function forecastRoute(state, route, heapCushioned, startOil, oilMax) {
     const pumpGain = Math.max(0, 2 + (route.dumped ? 2 : 0) + (seal ? seal.pumpDelta : 0) + (bootsArmed ? tool.pumpDelta : 0) + (tool && tool.id === 'ember-flask' ? tool.pumpDelta : 0));
     oil = cap(oil + pumpGain);
     oil = cap(oil - 1); // turn 3 lens wall
-    if (tool && tool.id === 'glass-prism') oil = cap(oil + 1); // prism flare on the read
+    if (tool && tool.id === 'glass-prism') oil = cap(oil + 2); // prism flare on the read: split −1, flare +2, net +1
     oil = cap(oil - 1); // turn 4 door overhead
   } else if (route.kind === 'winch') {
     oil = cap(oil - 1); // turn 3 lens wall: key falls, winch hauls
-    if (tool && tool.id === 'glass-prism') oil = cap(oil + 1);
+    if (tool && tool.id === 'glass-prism') oil = cap(oil + 2);
     oil = cap(oil - ((seal ? seal.winchStrain : 0) + (bootsArmed ? tool.winchStrain : 0)));
   } else {
     // Leap off the ledge at the scale wall, lens charged, door overhead.
@@ -426,7 +430,7 @@ export function forecastRoute(state, route, heapCushioned, startOil, oilMax) {
     // glass seal or the prism keeps it clean.
     const clean = (seal && seal.lensClean) || (tool && tool.id === 'glass-prism');
     if (route.dumped && !clean) oil = cap(oil - 1);
-    if (tool && tool.id === 'glass-prism') oil = cap(oil + 1); // flare before the leap
+    if (tool && tool.id === 'glass-prism') oil = cap(oil + 2); // flare before the leap
     if (!bootsArmed) {
       const heap = route.dumped ? false : heapCushioned;
       const melted = Boolean(tool && tool.id === 'ember-flask');
@@ -463,7 +467,7 @@ export function tierName(oil) {
 export function forecastLine(state, heapCushioned, startOil, oilMax) {
   const table = forecastTable(state, heapCushioned, startOil, oilMax);
   const best = (kind) => Math.max(...table.filter((r) => ROUTE_DEFS.find((d) => d.id === r.route).kind === kind).map((r) => r.oil));
-  return `pump ${tierName(best('pump')).toLowerCase()} ${best('pump')} · winch ${tierName(best('winch')).toLowerCase()} ${best('winch')} · leap ${tierName(best('leap')).toLowerCase()} ${best('leap')}`;
+  return `PUMP ${best('pump')} ${tierName(best('pump'))} · WINCH ${best('winch')} · LEAP ${best('leap')}`;
 }
 
 // ---- Depth feats: six more ways the vault remembers you --------------
@@ -475,6 +479,7 @@ export const DEPTH_FEAT_DEFS = [
   { id: 'ember-keeper', chip: 'EMBER KEPT', hint: 'carry the ember out bright' },
   { id: 'prism-reader', chip: 'PRISM', hint: 'read the lens through prism' },
   { id: 'shod-leaper', chip: 'SHOD LEAP', hint: 'leap free in iron-shod boots' },
+  { id: 'long-order', chip: 'LONG ORDER', hint: 'escape a long-order theme' },
 ];
 
 export function depthFeatsFor(state) {
@@ -487,6 +492,7 @@ export function depthFeatsFor(state) {
   if (f.escaped && d.tool === 'ember-flask' && !d.toolUsed && state.wrenOil >= 5) earned.push('ember-keeper');
   if (d.toolUsed && d.tool === 'glass-prism' && f.lensRead) earned.push('prism-reader');
   if (f.leapt && d.toolArmed && d.tool === 'iron-shod') earned.push('shod-leaper');
+  if (f.escaped && state.config.theme.order === 'long') earned.push('long-order');
   return earned;
 }
 
@@ -508,17 +514,19 @@ export function depthObjective(state) {
   const d = depthFlags(state);
   if (!f.tokenTaken || f.scaleOpen || f.escaped) return null;
   if (!d.seal && !d.tool) {
-    return 'Objective: the TWIN SEALS wait — seal IRON (soft leap, weak pump), GLASS (blazing pump, bare leap), or refuse both; and take ONE tool from the drawer. Neither choice unmakes.';
+    return state.config.theme.order === 'long'
+      ? 'Objective: LONG ORDER — lens wall before scale. Seal IRON/GLASS/BARE + take ONE tool. No unmaking.'
+      : 'Objective: seal IRON (soft leap), GLASS (blazing pump) or BARE — and take ONE tool. No unmaking.';
   }
-  if (!d.seal) return 'Objective: choose the seal order — IRON, GLASS, or refuse both — before the scale.';
-  if (!d.tool) return 'Objective: take ONE tool from the drawer (EMBER, SHOD, or PRISM); the other two are lost.';
+  if (!d.seal) return 'Objective: choose the seal — IRON, GLASS, or refuse both — before the scale.';
+  if (!d.tool) return 'Objective: take ONE tool (EMBER, SHOD, PRISM); the other two are lost.';
   return null;
 }
 
 // ---- Rail geometry: one source for render + input --------------------
 // Left panel, where the star chart stood once the dial is spent.
 
-export const DEPTH_RAIL = { x: 30, y: 354, w: 270, h: 118 };
+export const DEPTH_RAIL = { x: 30, y: 350, w: 270, h: 134 };
 
 export function depthButtons() {
   const buttons = [];

@@ -22,7 +22,7 @@ import {
   WREN_OIL_MAX,
 } from './state.js';
 import { sealCrackOnTurn, winchStrain, lensReadsClean } from './depth.js';
-import { SYMBOL_NAMES } from './seed.js';
+import { SYMBOL_NAMES, routeTurns } from './seed.js';
 
 function fail(state, message) {
   state.failedAttempts += 1;
@@ -173,15 +173,15 @@ export function weighToken(state, notch, route = 'pump') {
     f.winchCharged = true;
     const grit = f.sandDumped
       ? ' Grit coats the lens: read here and burn 1 pip clear, or turn to the lens wall and let the winch earn its keep.'
-      : ` Leap for the ledge key (−${leapOilCost(state)} pip${leapOilCost(state) === 1 ? '' : 's'}) and be out in two turns — or turn on and let it fall free.`;
+      : ` Leap for the ledge key (−${leapOilCost(state)} pip${leapOilCost(state) === 1 ? '' : 's'}) and be out in ${routeTurns(state.config.theme).leap} turns — or turn on and let it fall free.`;
     return succeed(state, `The beam levels — and you keep the oil. It floods the lens lantern and the door winch: the lens will read on any wall, the door will haul open sideways. Outside, Wren's lamp does not flare.${grit}`);
   }
   const before = state.wrenOil;
   state.wrenOil = Math.min(WREN_OIL_MAX, state.wrenOil + pumpPips(state));
   const pumped = state.wrenOil - before;
   return succeed(state, f.sandDumped
-    ? `The beam levels. Sand and counterweight drop together and pump ${pumped} pips of oil back to Wren — her lamp goes BLAZING outside the porthole. The lens cage springs open: a brass lens. Four turns, and she will see every one.`
-    : `The beam levels. The counterweight drops, pumps ${pumped} pip${pumped === 1 ? '' : 's'} of oil back to Wren — her lamp flares — and the lens cage springs open: a brass lens. The bright way is four turns.`);
+    ? `The beam levels. Sand and counterweight drop together and pump ${pumped} pips of oil back to Wren — her lamp goes BLAZING outside the porthole. The lens cage springs open: a brass lens. ${routeTurns(state.config.theme).pump} turns, and she will see every one.`
+    : `The beam levels. The counterweight drops, pumps ${pumped} pip${pumped === 1 ? '' : 's'} of oil back to Wren — her lamp flares — and the lens cage springs open: a brass lens. The bright way is ${routeTurns(state.config.theme).pump} turns.`);
 }
 
 // Lock 4a — the brass lens on the star chart. On the lens wall, porthole
@@ -192,8 +192,12 @@ export function readChartThroughLens(state) {
   const f = state.flags;
   if (f.lensRead) return succeed(state, `Through the lens, under the symbols: ${state.config.keypadCode}.`);
   if (!f.lensTaken) return fail(state, 'Your bare eyes see only symbols. Something must bend the light.');
-  if (!f.lensCharged && !lensReadsClean(state) && !atOrientation(state, state.config.lensAt)) {
-    return fail(state, `The porthole light misses the lens. On the lens wall (${turnInstruction(state, state.config.lensAt)}) it will fall straight through. (Kept oil would have charged it.)`);
+  // A clean lens (glass seal / prism) waives the grit burn — it does NOT
+  // replace kept oil or the lens wall. Without this gate, glass/prism +
+  // pump + leap read the code upside-down and escaped blazing in 2 turns,
+  // dominating every honest route; the forecast never priced that.
+  if (!f.lensCharged && !atOrientation(state, state.config.lensAt)) {
+    return fail(state, `The porthole light misses the lens. On the lens wall (${turnInstruction(state, state.config.lensAt)}) it will fall straight through. (Kept oil would have charged it; a clean lens only waives grit.)`);
   }
   const burns = lensGritBurnsHere(state);
   if (burns) {
@@ -203,7 +207,7 @@ export function readChartThroughLens(state) {
     f.lensBurned = true;
   }
   const prismFlare = state.flags.depth && state.flags.depth.toolUsed && state.flags.depth.tool === 'glass-prism';
-  if (prismFlare) state.wrenOil = Math.min(WREN_OIL_MAX, state.wrenOil + 1);
+  if (prismFlare) state.wrenOil = Math.min(WREN_OIL_MAX, state.wrenOil + 2); // split −1, flare +2: prism nets +1
   f.lensRead = true;
   f.clueSeen = true;
   if (burns) {
@@ -315,7 +319,7 @@ export function hintFor(state) {
   if (!f.crankInstalled) return 'Hint: select the crank handle, then click the great ring to fit it.';
   if (!f.drawerOpen) return `Hint: ${turnInstruction(state, c.drawerAt)} — the drawer wall must become the floor. Each turn dims Wren's lamp by one pip.`;
   if (!f.tokenTaken) return 'Hint: click the sprung drawer for the iron token and Wren\'s note.';
-  if (!f.scaleOpen) return `Hint: ${turnInstruction(state, c.scaleAt)} until upside-down, click the scale, set notch ${c.tokenWeight}. Two decisions: DUMP the sand first (flicker −1 now, pump +4 blazing, leap bare −2, lens grit) or keep its cushion — then pump the oil to Wren (4 turns) or keep it (lens+winch, leap in 2).`;
+  if (!f.scaleOpen) return `Hint: ${turnInstruction(state, c.scaleAt)} until upside-down, click the scale, set notch ${c.tokenWeight}. Two decisions: DUMP the sand first (flicker −1 now, pump +4 blazing, leap bare −2, lens grit) or keep its cushion — then pump the oil to Wren (${routeTurns(c.theme).pump} turns) or keep it (lens+winch, leap in ${routeTurns(c.theme).leap}).`;
   if (!f.lensRead && lensGritBurnsHere(state)) return 'Hint: grit coats your charged lens. Read here and burn 1 pip, or turn to the lens wall — porthole light washes it free and the key falls there. That is the winch route.';
   if (!f.lensRead && f.lensCharged) return `Hint: your lens is charged — select it and click the chart right here. Then leap for the ledge key (−${leapOilCost(state)} pips${sandCushioned(state) ? ', sand cushion' : ', bare iron'}) or turn to the lens wall.`;
   if (!f.lensRead) return `Hint: ${turnInstruction(state, c.lensAt)} to the lens wall, select the brass lens, click the star chart. The key falls its second fall there.`;

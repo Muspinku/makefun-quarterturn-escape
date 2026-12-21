@@ -3,7 +3,7 @@
 // (lock 4). Geometry is exported so
 // input.js hit-tests exactly what render.js draws. Wrong tries shake and
 // flash red; right ones click green and spill particles (see main.js).
-import { DIAL_SYMBOLS, SYMBOL_NAMES } from './seed.js';
+import { DIAL_SYMBOLS, SYMBOL_NAMES, routeTurns } from './seed.js';
 import { pumpPips } from './state.js';
 
 export const DIAL_PANEL = { x: 380, y: 138, w: 520, h: 440 };
@@ -116,7 +116,7 @@ export function drawDialSymbol(ctx, symbol, cx, cy, size, color) {
 function panelShell(ctx, panel, title, subtitle, shakeX) {
   ctx.save();
   ctx.translate(shakeX, 0);
-  ctx.fillStyle = 'rgba(6, 18, 22, 0.55)';
+  ctx.fillStyle = 'rgba(6, 18, 22, 0.38)'; // side panels stay readable behind the decision
   ctx.fillRect(0, 0, 1280, 720);
   ctx.fillStyle = '#12333d';
   ctx.strokeStyle = '#c9973f';
@@ -248,7 +248,7 @@ export function drawKeypadPanel(ctx, state, view) {
 // prices the leap before you choose. See puzzles.js weighToken/leapForKey.
 export function drawScalePanel(ctx, state, view) {
   const p = SCALE_PANEL;
-  panelShell(ctx, p, 'LOCK 3 · COUNTERWEIGHT SCALE', 'Two decisions: the sand, then the oil. Neither can be undone.', view.shakeX);
+  panelShell(ctx, p, 'LOCK 3 · COUNTERWEIGHT SCALE', state.config.theme.order === 'long' ? 'LONG ORDER: lens wall came first. Two decisions, neither undone.' : 'Two decisions: the sand, then the oil. Neither can be undone.', view.shakeX);
   ctx.save();
   ctx.translate(view.shakeX, 0);
   const cx = p.x + p.w / 2;
@@ -336,20 +336,21 @@ export function drawScalePanel(ctx, state, view) {
     ctx.fillText(isArmed ? `NOTCH ${btn.notch} ARMED` : `NOTCH ${btn.notch}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + 48);
   }
   // route buttons: decision two, both prices written on the brass
+  const turns = routeTurns(state.config.theme);
   const routes = [
     {
       btn: scaleRouteButtons()[0],
       title: `PUMP TO WREN  +${pumpPips(state)} PIPS`,
       lines: dumped
-        ? ['Sand rides the pump down.', 'Her lamp goes BLAZING.', 'Blazing escape · 4 turns']
-        : ['Her lamp flares. Lens reads', 'on its wall, door overhead.', 'Bright escape · 4 turns'],
+        ? ['Sand rides the pump down.', 'Her lamp goes BLAZING.', `Blazing escape · ${turns.pump} turns`]
+        : ['Her lamp flares. Lens reads', 'on its wall, door overhead.', `Bright escape · ${turns.pump} turns`],
       fill: '#1d5c43', hotFill: '#2e7d5b',
     },
     {
       btn: scaleRouteButtons()[1], title: 'KEEP THE OIL  +0',
       lines: dumped
-        ? ['Lens + winch charged, grit', 'on the glass. Flicker paid:', '3 turns, thread — leap is bare']
-        : ['Lens + winch charged. Leap', 'for the key, out in 2 turns.', 'Her lamp pays for your speed'],
+        ? ['Lens + winch charged, grit', 'on the glass. Flicker paid:', `${turns.winch} turns, thread — leap is bare`]
+        : ['Lens + winch charged. Leap', `for the key, out in ${turns.leap} turns.`, 'Her lamp pays for your speed'],
       fill: '#6d3a1e', hotFill: '#8a4a24',
     },
   ];

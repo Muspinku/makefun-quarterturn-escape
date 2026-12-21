@@ -7,6 +7,7 @@ import { leapOilCost, sandCushioned } from './state.js';
 import { inventorySlotRect } from './inventory.js';
 import { UI_BUTTONS } from './render.js';
 import { depthButtons, SEAL_DEFS, TOOL_DEFS, depthFlags } from './depth.js';
+import { routeTurns } from './seed.js';
 
 // What is under the cursor right now: { id, label } or null.
 export function pickAt(state, view, px, py) {
@@ -46,8 +47,8 @@ export function pickAt(state, view, px, py) {
         return {
           id: btn.id,
           label: btn.route === 'pump'
-            ? (state.flags.sandDumped ? 'Pump sand + oil to Wren (+4 pips) — blazing, 4 turns' : 'Pump the oil to Wren (+2 pips) — bright, 4 turns')
-            : (state.flags.sandDumped ? 'Keep the oil — winch route, 3 turns dim (leap is bare)' : 'Keep the oil — lens + winch charged, leap in 2 turns'),
+            ? (state.flags.sandDumped ? `Pump sand + oil to Wren — blazing, ${routeTurns(state.config.theme).pump} turns` : `Pump the oil to Wren — bright, ${routeTurns(state.config.theme).pump} turns`)
+            : (state.flags.sandDumped ? `Keep the oil — winch route, ${routeTurns(state.config.theme).winch} turns (leap is bare)` : `Keep the oil — lens + winch charged, leap in ${routeTurns(state.config.theme).leap} turns`),
         };
       }
     }
