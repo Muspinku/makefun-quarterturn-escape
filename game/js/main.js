@@ -64,7 +64,7 @@ const ctx = canvas.getContext('2d');
 const statusEl = document.getElementById('status');
 
 let meta = shotMode
-  ? { ...META_DEFAULTS, escapes: 2, scratches: 23, bestRotations: 4, bestTime: 131, lifetimeRotations: 23, lastOrientation: 2, lastEndingOil: 5, depthFeats: ['iron-first', 'prism-reader'], sealHistory: { iron: 1, glass: 1 }, toolHistory: { 'ember-flask': 1, 'glass-prism': 1 }, lastSeal: 'glass', lastTool: 'glass-prism', brightestOil: 5, darkestOil: 3, feats: ['bright-keeper', 'cushion-leap', 'winchwright'] }
+  ? { ...META_DEFAULTS, escapes: 2, scratches: 0, bestRotations: 4, bestTime: 131, lifetimeRotations: 0, lastOrientation: 2, lastEndingOil: 5, depthFeats: ['iron-first', 'prism-reader'], sealHistory: { iron: 1, glass: 1 }, toolHistory: { 'ember-flask': 1, 'glass-prism': 1 }, lastSeal: 'glass', lastTool: 'glass-prism', brightestOil: 5, darkestOil: 3, feats: ['bright-keeper', 'cushion-leap', 'winchwright'] }
   : loadMeta();
 let state;
 let view;
@@ -149,10 +149,20 @@ function stageShot(shot) {
   // is visible in the scale decision frame, not just in code.
   startRun(shot === '3' ? 18437 : 19012, 3);
   const f = state.flags;
-  if (shot === '1' || shot === '2') {
-    Object.assign(depthFlags(state), shot === '1'
-      ? { seal: 'iron', tool: 'key-net', toolUsed: true, toolArmed: true }
-      : { seal: 'iron', tool: 'ember-flask' });
+  if (shot === '2') {
+    // JURI FIX 2 — THE BRIEF CLOSEUP: symbol dial huge, star-chart
+    // clue strip on the panel and big in the log, keypad standing in
+    // the room beside the panel, inventory along the bottom. Honest
+    // lock-1 state: chart read, two symbols turned, safe still shut.
+    f.clueSeen = true;
+    view.panel = 'dial';
+    view.dialEntry = state.config.symbolOrder.slice(0, 2);
+    view.dialAngle = 1.8; view.dialAngleTo = 1.8;
+    view.freezePhysics = true;
+    state.wrenOil = 7;
+    state.message = 'The star chart, in plain sight. Turn the dial in its order.';
+  } else if (shot === '1') {
+    Object.assign(depthFlags(state), { seal: 'iron', tool: 'key-net', toolUsed: true, toolArmed: true });
     f.clueSeen = true; f.safeOpen = true; f.crankInstalled = true;
     f.drawerOpen = true; f.tokenTaken = true; f.noteTaken = true;
     addItem(state, 'crank-handle'); addItem(state, 'iron-token'); addItem(state, 'wren-note');
@@ -163,8 +173,8 @@ function stageShot(shot) {
     view.loose = freshLooseObjects(true);
     view.loose.forEach((item, i) => {
       const spots = [
-        [392, 150], [452, 120], [820, 160], [852, 300], [392, 330], [856, 470],
-        [812, 560], [700, 590], [560, 600], [430, 580], [760, 130], [500, 150],
+        [400, 140], [470, 110], [850, 150], [890, 300], [400, 340], [890, 480],
+        [840, 580], [720, 610], [560, 620], [440, 600], [790, 120], [520, 130],
       ];
       [item.x, item.y] = spots[i % spots.length];
     });
@@ -181,23 +191,12 @@ function stageShot(shot) {
       state.sandSide = 1; state.lastTurnDir = 1;
       view.angle = Math.PI; view.angleFrom = view.angle; view.angleTo = Math.PI;
       view.angleStart = performance.now() - 620;
-      view.keyEntity = { x: 676, y: 330, vy: 0, ledge: true };
-      view.keyScale = 1.18; // cover: the key is the hero of the frame
+      view.keyEntity = { x: 690, y: 345, vy: 0, ledge: true };
+      view.keyScale = 1.02; // cover: key hero, but the room stays visible
       view.juiceWord = 'CAUGHT!';
-      view.juiceX = 428; view.juiceY = 142; // clear of every label
+      view.juiceX = 452; view.juiceY = 122; // clear of every label
       view.lampSwing = 0.55;
       state.message = 'The net caught the key mid-fall (−1). Weigh, keep the oil, out in 2 — no leap.';
-    } else {
-      // THE COMMIT: one turn in, drawer wall down, seal + tool just
-      // chosen at the drawer — the other seal and tools already lost,
-      // forecast repriced, everything still falling from the CLANK.
-      state.orientation = 1; state.rotations = 1; state.wrenOil = 7;
-      state.sandSide = 1; state.lastTurnDir = 1;
-      view.angle = Math.PI / 2; view.angleFrom = view.angle; view.angleTo = view.angle;
-      view.angleStart = performance.now() - 620;
-      view.lampSwing = 0.4;
-      view.juiceX = 470; view.juiceY = 448; // clear of the safe label this wall
-      state.message = 'IRON SEAL first, EMBER taken. Knock, or turn? No unsealing.';
     }
   } else if (shot === '3') {
     Object.assign(depthFlags(state), { seal: 'glass', sealCracked: true, tool: 'glass-prism', knockWindowClosed: true });
@@ -219,23 +218,27 @@ function stageShot(shot) {
     view.selectedItem = 'iron-token';
     state.message = 'Long order: lens wall first. Weigh, then route the oil.';
   } else if (shot === '4') {
-    Object.assign(depthFlags(state), { seal: 'bare', tool: 'glass-prism', toolUsed: true, knocked: true, knockWindowClosed: true });
+    Object.assign(depthFlags(state), { seal: 'glass', tool: 'glass-prism', toolUsed: true, knockWindowClosed: true });
     // THE KEPT-OIL ENDING: winch hauls the door open sideways on the
     // lens wall, daylight shaft pouring down the centre of the room,
     // three turns spent, flicker paid, Wren's lamp at three pips.
     f.clueSeen = true; f.safeOpen = true; f.crankInstalled = true;
     f.drawerOpen = true; f.tokenTaken = true; f.noteTaken = true;
-    f.scaleOpen = true; f.oilRoute = 'keep'; f.sandDumped = true;
-    f.lensTaken = true; f.lensCharged = true; f.winchCharged = true; f.lensRead = true;
-    f.keyStage = 2; f.keyTaken = true; f.keypadOk = true; f.doorOpen = true; f.winchHauled = true;
+    f.scaleOpen = true; f.oilRoute = 'pump'; f.sandDumped = true;
+    f.lensTaken = true; f.lensRead = true;
+    f.keyStage = 1; f.keyTaken = true; f.keypadOk = true; f.doorOpen = true; f.escaped = true;
     addItem(state, 'crank-handle'); addItem(state, 'iron-token'); addItem(state, 'wren-note');
     addItem(state, 'brass-lens'); addItem(state, 'brass-key');
-    state.orientation = 3; state.rotations = 3; state.wrenOil = 4; // dump+winch 3, +1 because she answered the knock
+    state.orientation = 2; state.rotations = 4; state.wrenOil = 6; // dump+pump blazing, door overhead
     state.sandSide = 1; state.lastTurnDir = 1;
-    view.angle = 3 * Math.PI / 2; view.angleFrom = view.angle; view.angleTo = view.angle;
+    view.angle = Math.PI; view.angleFrom = view.angle; view.angleTo = view.angle;
     view.chestSlide = 1;
-    state.message = 'She answered the knock, sand spent: winch hauls the door sideways.';
+    state.elapsedMs = 167000; // 2:47, a real run's clock
+    state.message = 'Escaped — toward Wren and her lamp.';
   }
+  // Realistic, different clocks per shot; no staged 0:01 (juri fix 5).
+  const shotSeconds = { 1: 94, 2: 41, 3: 128, 4: 167 }[shot] || 60;
+  state.startedAt = Date.now() - shotSeconds * 1000;
   statusEl.textContent = state.message;
 }
 
@@ -281,7 +284,7 @@ function doRotate(direction) {
   sfx.playVaultTurn();
   const justCaught = state.flags.keyCaught && keyStageBefore === 0;
   juice(justCaught ? 'CAUGHT!' : direction > 0 ? 'CLANK!' : 'WHUMP!',
-    justCaught ? 676 : ROOM.x + ROOM.size / 2, justCaught ? 210 : ROOM.y + ROOM.size - 70);
+    justCaught ? 690 : ROOM.x + ROOM.size / 2, justCaught ? 210 : ROOM.y + ROOM.size - 70);
   view.angleFrom = view.angle;
   view.angleTo = state.orientation * Math.PI / 2;
   view.angleStart = performance.now();
@@ -300,9 +303,9 @@ function doRotate(direction) {
     // and bright, its leap price written under it once it lands — or
     // straight into the rigged net, caught mid-fall where it hangs
     view.keyEntity = state.flags.keyCaught
-      ? { x: 676, y: 330, vy: 0, ledge: true }
+      ? { x: 690, y: 345, vy: 0, ledge: true }
       : { x: keySpotPoint(state.config.keySpot).screenX, y: ROOM.y + 84, vy: 60, ledge: true };
-    if (state.flags.keyCaught) view.keyScale = 1.18;
+    if (state.flags.keyCaught) view.keyScale = 1.02;
   }
   say(result.message);
 }
@@ -349,7 +352,7 @@ function onAction(id) {
   }
   if (id === 'rotate-left') return doRotate(-1);
   if (id === 'rotate-right') return doRotate(1);
-  if (id === 'restart') { const { seed, run } = state; startRun(seed, run); say('The vault resets. Your scratches stay on the wall, and Wren relights her lamp.'); sfx.playClick(); return; }
+  if (id === 'restart') { const { seed, run } = state; startRun(seed, run); say('The vault resets. Wren relights her lamp.'); sfx.playClick(); return; }
   if (id === 'next-run') { startRun(randomSeed(), state.run + 1); sfx.playClick(); return; }
   if (id === 'hint') {
     if (hintUnlocked(state)) { state.hintsUsed += 1; say(hintFor(state)); sfx.playChime(); }
@@ -413,8 +416,8 @@ function onAction(id) {
     say(result.message);
     if (result.ok) {
       sfx.playClunk();
-      juice('HISS — SAND SPENT', 606, 330);
-      burst(606, 330, '#e0b96a', 46);
+      juice('HISS — SAND SPENT', 640, 330);
+      burst(640, 330, '#e0b96a', 46);
     } else sfx.playError();
     return;
   }
@@ -519,13 +522,13 @@ function onAction(id) {
     if (f.crankInstalled) return doRotate(1);
     const result = installCrank(state);
     say(result.message);
-    if (result.ok) { sfx.playClunk(); burst(606, 324, '#e9c46a', 34); view.selectedItem = null; } else sfx.playError();
+    if (result.ok) { sfx.playClunk(); burst(640, 330, '#e9c46a', 34); view.selectedItem = null; } else sfx.playError();
     return;
   }
   if (id === 'drawer') {
     const result = takeDrawerLoot(state);
     say(result.message);
-    if (result.ok) { sfx.playPickup(); burst(606, 560, '#f4ead5', 24); } else sfx.playError();
+    if (result.ok) { sfx.playPickup(); burst(640, 580, '#f4ead5', 24); } else sfx.playError();
     return;
   }
   if (id === 'sand') {
@@ -574,8 +577,8 @@ function onAction(id) {
     say(result.message);
     if (result.ok) {
       sfx.playClunk();
-      juice(state.flags.winchHauled ? 'GROAN — WINCH' : 'DAYLIGHT!', 606, 190);
-      burst(606, 170, '#ffe9a8', 46); view.selectedItem = null;
+      juice(state.flags.winchHauled ? 'GROAN — WINCH' : 'DAYLIGHT!', 640, 190);
+      burst(640, 170, '#ffe9a8', 46); view.selectedItem = null;
     }
     else {
       sfx.playError();

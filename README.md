@@ -1,4 +1,4 @@
-# QUARTERTURN — gravity changes walls, every turn dims your sister Wren's lamp: theme flips lock order, knock and she answers, catch the key mid-fall, dump or leap. 5 locks · 180 plans · 55,296 rooms.
+# QUARTERTURN — turn the vault, gravity makes a new floor, and every turn dims your sister Wren's lamp. Knock and she answers. 5 locks · 180 plans · 55,296 rooms.
 
 [![make.fun](https://make.fun/badge/best-escape-room-game-20261221-1600.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
 [![rank](https://make.fun/badge/best-escape-room-game-20261221-1600/Muspinku/makefun-quarterturn-escape/rank.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
@@ -137,7 +137,7 @@ oil endings, a genuinely reordered chain, half the rooms each way. A headless si
 blazing/bright/dim/thread by route and sand decision
 (`node --experimental-vm-modules tools/simulate.mjs`).
 
-The vault remembers between runs: tally scratches (one per turn you have
+The vault remembers between runs: the turns you have
 ever made), lifetime turns, the orientation you escaped at — next run's
 loose objects start piled toward that wall — and how much of Wren's light
 you left her. Leave her dark once, and next run she brings a spare flask.

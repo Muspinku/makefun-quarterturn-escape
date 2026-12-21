@@ -6,17 +6,17 @@
 import { DIAL_SYMBOLS, SYMBOL_NAMES, routeTurns } from './seed.js';
 import { pumpPips } from './state.js';
 
-export const DIAL_PANEL = { x: 380, y: 138, w: 520, h: 440 };
+export const DIAL_PANEL = { x: 330, y: 64, w: 530, h: 540 };
 export const KEYPAD_PANEL = { x: 410, y: 118, w: 460, h: 480 };
 // The scale panel is the two-decision panel: dump the sand or keep its
 // cushion, arm the notch, then route the oil.
-export const SCALE_PANEL = { x: 326, y: 84, w: 560, h: 502 };
+export const SCALE_PANEL = { x: 330, y: 56, w: 620, h: 556 };
 
 export function dialSymbolButtons() {
   return DIAL_SYMBOLS.map((symbol, i) => ({
     id: `dial:${symbol}`,
     symbol,
-    rect: { x: DIAL_PANEL.x + 268 + (i % 2) * 116, y: DIAL_PANEL.y + 150 + Math.floor(i / 2) * 116, w: 104, h: 104 },
+    rect: { x: DIAL_PANEL.x + 292 + (i % 2) * 122, y: DIAL_PANEL.y + 168 + Math.floor(i / 2) * 122, w: 112, h: 112 },
   }));
 }
 
@@ -33,7 +33,7 @@ export function scaleNotchButtons() {
   return [1, 2, 3].map((notch, i) => ({
     id: `notch:${notch}`,
     notch,
-    rect: { x: SCALE_PANEL.x + 96 + i * 128, y: SCALE_PANEL.y + 276, w: 112, h: 56 },
+    rect: { x: SCALE_PANEL.x + 110 + i * 140, y: SCALE_PANEL.y + 342, w: 124, h: 60 },
   }));
 }
 
@@ -43,7 +43,7 @@ export function scaleNotchButtons() {
 export function scaleSandButton() {
   return {
     id: 'sand-dump',
-    rect: { x: SCALE_PANEL.x + 28, y: SCALE_PANEL.y + 228, w: 504, h: 40 },
+    rect: { x: SCALE_PANEL.x + 32, y: SCALE_PANEL.y + 282, w: 556, h: 48 },
   };
 }
 
@@ -53,11 +53,11 @@ export function scaleRouteButtons() {
   return [
     {
       id: 'route:pump', route: 'pump',
-      rect: { x: SCALE_PANEL.x + 28, y: SCALE_PANEL.y + 342, w: 248, h: 100 },
+      rect: { x: SCALE_PANEL.x + 32, y: SCALE_PANEL.y + 414, w: 272, h: 108 },
     },
     {
       id: 'route:keep', route: 'keep',
-      rect: { x: SCALE_PANEL.x + 284, y: SCALE_PANEL.y + 342, w: 248, h: 100 },
+      rect: { x: SCALE_PANEL.x + 316, y: SCALE_PANEL.y + 414, w: 272, h: 108 },
     },
   ];
 }
@@ -116,7 +116,7 @@ export function drawDialSymbol(ctx, symbol, cx, cy, size, color) {
 function panelShell(ctx, panel, title, subtitle, shakeX) {
   ctx.save();
   ctx.translate(shakeX, 0);
-  ctx.fillStyle = 'rgba(6, 18, 22, 0.38)'; // side panels stay readable behind the decision
+  ctx.fillStyle = 'rgba(6, 18, 22, 0.22)'; // tilted room + side panels stay visible
   ctx.fillRect(0, 0, 1280, 720);
   ctx.fillStyle = '#12333d';
   ctx.strokeStyle = '#c9973f';
@@ -127,10 +127,10 @@ function panelShell(ctx, panel, title, subtitle, shakeX) {
   roundRect(ctx, panel.x + 10, panel.y + 10, panel.w - 20, 64, 12);
   ctx.fill();
   ctx.fillStyle = '#f4ead5';
-  ctx.font = 'bold 27px Georgia, serif';
+  ctx.font = 'bold 30px Georgia, serif';
   ctx.textAlign = 'left';
   ctx.fillText(title, panel.x + 28, panel.y + 42);
-  ctx.font = '16px Georgia, serif';
+  ctx.font = 'bold 17px Georgia, serif';
   ctx.fillStyle = '#b8d4d8';
   ctx.fillText(subtitle, panel.x + 28, panel.y + 64);
   const close = panelCloseRect(panel);
@@ -152,60 +152,78 @@ export function roundRect(ctx, x, y, w, h, r) {
 }
 
 // Lock 1 panel: a great brass dial that turns to each symbol clicked.
+// Juri fix 2: this is the brief-checklist closeup — dial huge, the
+// star-chart order repeated as a strip on the panel, keypad visible
+// in the tilted room beside it, inventory along the bottom.
 export function drawDialPanel(ctx, state, view) {
   const p = DIAL_PANEL;
-  panelShell(ctx, p, 'LOCK 1 · SYMBOL DIAL SAFE', 'Turn the dial in the star chart\'s order. Keys 1–4 work too.', view.shakeX);
+  panelShell(ctx, p, 'LOCK 1 · SYMBOL DIAL', 'Turn the dial in the star chart\'s order.', view.shakeX);
   ctx.save();
   ctx.translate(view.shakeX, 0);
-  const cx = p.x + 138;
-  const cy = p.y + 252;
+  // star-chart strip: the clue, on the panel it unlocks
   ctx.fillStyle = '#0b222a';
-  ctx.beginPath(); ctx.arc(cx, cy, 104, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#c9973f'; ctx.lineWidth = 6; ctx.stroke();
+  ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 2.4;
+  roundRect(ctx, p.x + 28, p.y + 88, p.w - 56, 64, 12); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#e9c46a'; ctx.font = 'bold 16px Georgia, serif'; ctx.textAlign = 'left';
+  ctx.fillText('STAR CHART', p.x + 44, p.y + 126);
+  if (state.flags.clueSeen) {
+    state.config.symbolOrder.forEach((symbol, i) => {
+      const sx = p.x + 196 + i * 72;
+      drawDialSymbol(ctx, symbol, sx, p.y + 114, 44, '#ffe9a8');
+      ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 12.5px Georgia, serif'; ctx.textAlign = 'center';
+      ctx.fillText(SYMBOL_NAMES[symbol], sx, p.y + 144);
+      if (i < 3) { ctx.fillStyle = '#e9c46a'; ctx.font = 'bold 22px Georgia, serif'; ctx.fillText('›', sx + 36, p.y + 122); }
+    });
+  } else {
+    ctx.fillStyle = '#b8d4d8'; ctx.font = 'italic 17px Georgia, serif';
+    ctx.fillText('— unread. Find the chart on the wall. —', p.x + 196, p.y + 126);
+  }
+  const cx = p.x + 150;
+  const cy = p.y + 302;
+  ctx.fillStyle = '#0b222a';
+  ctx.beginPath(); ctx.arc(cx, cy, 118, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#c9973f'; ctx.lineWidth = 7; ctx.stroke();
   ctx.strokeStyle = '#7a5a24'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(cx, cy, 88, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, 100, 0, Math.PI * 2); ctx.stroke();
   for (let i = 0; i < 24; i++) {
     const a = (i * Math.PI) / 12;
-    ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = i % 6 === 0 ? 4 : 2;
+    ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = i % 6 === 0 ? 5 : 2.4;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * 94, cy + Math.sin(a) * 94);
-    ctx.lineTo(cx + Math.cos(a) * 102, cy + Math.sin(a) * 102);
+    ctx.moveTo(cx + Math.cos(a) * 106, cy + Math.sin(a) * 106);
+    ctx.lineTo(cx + Math.cos(a) * 116, cy + Math.sin(a) * 116);
     ctx.stroke();
   }
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(view.dialAngle);
   ctx.fillStyle = '#e9c46a';
-  ctx.beginPath(); ctx.moveTo(0, -84); ctx.lineTo(11, -58); ctx.lineTo(-11, -58); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, -96); ctx.lineTo(13, -66); ctx.lineTo(-13, -66); ctx.closePath(); ctx.fill();
   ctx.restore();
   ctx.fillStyle = '#c9973f';
-  ctx.beginPath(); ctx.arc(cx, cy, 26, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#264653'; ctx.font = 'bold 15px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText('SAFE', cx, cy + 5);
-  // sequence slots
+  ctx.beginPath(); ctx.arc(cx, cy, 30, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#264653'; ctx.font = 'bold 17px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillText('SAFE', cx, cy + 6);
+  // sequence slots, big
   for (let i = 0; i < 4; i++) {
-    const sx = p.x + 66 + i * 50;
-    const sy = p.y + 382;
+    const sx = p.x + 52 + i * 56;
+    const sy = p.y + 452;
     ctx.fillStyle = view.flash === 'bad' ? '#7a2e35' : view.flash === 'good' ? '#2e7d5b' : '#0b222a';
-    ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 2;
-    roundRect(ctx, sx, sy, 42, 42, 9); ctx.fill(); ctx.stroke();
-    if (view.dialEntry[i]) drawDialSymbol(ctx, view.dialEntry[i], sx + 21, sy + 21, 30, '#f4ead5');
+    ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 2.4;
+    roundRect(ctx, sx, sy, 48, 48, 10); ctx.fill(); ctx.stroke();
+    if (view.dialEntry[i]) drawDialSymbol(ctx, view.dialEntry[i], sx + 24, sy + 24, 34, '#f4ead5');
   }
   for (const btn of dialSymbolButtons()) {
     const hot = view.hoverId === btn.id;
     ctx.fillStyle = hot ? '#1d4a56' : '#0f2c36';
     ctx.strokeStyle = hot ? '#ffe9a8' : '#c9973f';
-    ctx.lineWidth = hot ? 3.4 : 2.2;
-    roundRect(ctx, btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h, 14); ctx.fill(); ctx.stroke();
-    drawDialSymbol(ctx, btn.symbol, btn.rect.x + 52, btn.rect.y + 42, 52, '#e9c46a');
-    ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 16px Georgia, serif';
-    ctx.fillText(SYMBOL_NAMES[btn.symbol], btn.rect.x + 52, btn.rect.y + 88);
+    ctx.lineWidth = hot ? 3.6 : 2.4;
+    roundRect(ctx, btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h, 16); ctx.fill(); ctx.stroke();
+    drawDialSymbol(ctx, btn.symbol, btn.rect.x + 56, btn.rect.y + 46, 62, '#e9c46a');
+    ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 18px Georgia, serif'; ctx.textAlign = 'center';
+    ctx.fillText(SYMBOL_NAMES[btn.symbol], btn.rect.x + 56, btn.rect.y + 96);
   }
-  ctx.fillStyle = '#b8d4d8'; ctx.font = 'italic 16px Georgia, serif';
-  ctx.fillText(state.flags.clueSeen ? 'The chart order is in your log, left.' : 'You have not read the chart yet…', p.x + p.w / 2, p.y + p.h - 18);
   ctx.restore();
 }
-
 // Lock 4 panel: keypad display, digit grid, and the brass-key slot status.
 export function drawKeypadPanel(ctx, state, view) {
   const p = KEYPAD_PANEL;
@@ -224,7 +242,7 @@ export function drawKeypadPanel(ctx, state, view) {
     ctx.strokeStyle = hot ? '#ffe9a8' : '#c9973f';
     ctx.lineWidth = hot ? 3.2 : 2;
     roundRect(ctx, btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h, 12); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 27px Georgia, serif';
+    ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 30px Georgia, serif';
     ctx.fillText(btn.key === '⏎' ? 'ENTER' : btn.key, btn.rect.x + btn.rect.w / 2, btn.rect.y + 40);
   }
   ctx.font = '17px Georgia, serif';
@@ -248,131 +266,110 @@ export function drawKeypadPanel(ctx, state, view) {
 // prices the leap before you choose. See puzzles.js weighToken/leapForKey.
 export function drawScalePanel(ctx, state, view) {
   const p = SCALE_PANEL;
-  panelShell(ctx, p, 'LOCK 3 · COUNTERWEIGHT SCALE', state.config.theme.order === 'long' ? 'LONG ORDER: lens wall came first. Two decisions, neither undone.' : 'Two decisions: the sand, then the oil. Neither can be undone.', view.shakeX);
+  // Juri fix 4: the balance is the picture — huge beam and pans, text
+  // cut to the decision, PUMP (green) vs KEEP (burnt orange) shouting.
+  panelShell(ctx, p, 'LOCK 3 · COUNTERWEIGHT SCALE', state.config.theme.order === 'long' ? 'LONG ORDER — two decisions, neither undone.' : 'Two decisions, neither undone.', view.shakeX);
   ctx.save();
   ctx.translate(view.shakeX, 0);
   const cx = p.x + p.w / 2;
-  const beamY = p.y + 108;
+  const beamY = p.y + 132;
   const armed = view.scaleNotch ?? null;
   const tip = view.flash === 'bad' ? 0.16 : state.flags.scaleOpen ? 0 : armed ? 0.02 : 0.06;
-  // pillar and beam
-  ctx.strokeStyle = '#c9973f'; ctx.lineWidth = 9; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(cx, beamY); ctx.lineTo(cx, beamY + 84); ctx.stroke();
+  ctx.strokeStyle = '#c9973f'; ctx.lineWidth = 11; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cx, beamY); ctx.lineTo(cx, beamY + 104); ctx.stroke();
   ctx.fillStyle = '#c9973f';
-  ctx.beginPath(); ctx.arc(cx, beamY, 13, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, beamY, 16, 0, Math.PI * 2); ctx.fill();
   ctx.save();
   ctx.translate(cx, beamY);
   ctx.rotate(tip);
-  ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 8;
-  ctx.beginPath(); ctx.moveTo(-186, 0); ctx.lineTo(186, 0); ctx.stroke();
+  ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 10;
+  ctx.beginPath(); ctx.moveTo(-232, 0); ctx.lineTo(232, 0); ctx.stroke();
   for (const side of [-1, 1]) {
-    const px = side * 168;
-    ctx.strokeStyle = '#b8d4d8'; ctx.lineWidth = 2.6;
+    const px = side * 208;
+    ctx.strokeStyle = '#b8d4d8'; ctx.lineWidth = 3.2;
     ctx.beginPath();
-    ctx.moveTo(px, 0); ctx.lineTo(px - 38, 56);
-    ctx.moveTo(px, 0); ctx.lineTo(px + 38, 56);
+    ctx.moveTo(px, 0); ctx.lineTo(px - 48, 70);
+    ctx.moveTo(px, 0); ctx.lineTo(px + 48, 70);
     ctx.stroke();
     ctx.fillStyle = '#7a5a24';
-    ctx.beginPath(); ctx.arc(px, 56, 42, 0.15 * Math.PI, 0.85 * Math.PI); ctx.fill();
+    ctx.beginPath(); ctx.arc(px, 70, 54, 0.15 * Math.PI, 0.85 * Math.PI); ctx.fill();
   }
-  // the iron token in the left pan, tally marks up
-  ctx.fillStyle = '#5a6b73'; ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(-168, 42, 26, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = '#f4ead5'; ctx.lineWidth = 3.6;
+  ctx.fillStyle = '#5a6b73'; ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 3.6;
+  ctx.beginPath(); ctx.arc(-208, 52, 34, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = '#f4ead5'; ctx.lineWidth = 4.6;
   for (let i = 0; i < state.config.tokenWeight; i++) {
-    const tx = -168 + (i - (state.config.tokenWeight - 1) / 2) * 12;
-    ctx.beginPath(); ctx.moveTo(tx, 30); ctx.lineTo(tx, 54); ctx.stroke();
+    const tx = -208 + (i - (state.config.tokenWeight - 1) / 2) * 15;
+    ctx.beginPath(); ctx.moveTo(tx, 36); ctx.lineTo(tx, 68); ctx.stroke();
   }
-  // the displaced oil in the right pan: the thing you are about to route
-  ctx.fillStyle = '#8a5a1e'; ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 3;
-  roundRect(ctx, 138, 14, 60, 46, 8); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 17px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText('OIL', 168, 36);
-  ctx.font = 'bold 12px Georgia, serif';
-  ctx.fillText(`${pumpPips(state)} PIPS`, 168, 52);
+  ctx.fillStyle = '#8a5a1e'; ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 3.6;
+  roundRect(ctx, 172, 16, 72, 56, 9); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 20px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillText('OIL', 208, 42);
+  ctx.font = 'bold 15px Georgia, serif';
+  ctx.fillText(`${pumpPips(state)} PIPS`, 208, 62);
   ctx.restore();
-  // sand gauge + Wren's pips: the price tag, readable before choosing
   const dumped = state.flags.sandDumped;
   const cushioned = !dumped && state.sandSide > 0;
-  ctx.fillStyle = '#f4ead5'; ctx.font = 'italic 15.5px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText(`Token: ${state.config.tokenWeightName}, ${state.config.tokenWeight} tally mark${state.config.tokenWeight === 1 ? '' : 's'} · Wren's lamp now ${'●'.repeat(state.wrenOil)}${'○'.repeat(Math.max(0, 8 - state.wrenOil))} ${state.wrenOil} pips`, cx, p.y + 198);
-  ctx.font = 'bold 15px Georgia, serif';
+  ctx.font = 'bold 19px Georgia, serif'; ctx.textAlign = 'center';
   ctx.fillStyle = dumped ? '#ffb27a' : cushioned ? '#9fe8b8' : '#e8a0a0';
   ctx.fillText(
-    dumped
-      ? 'SAND SPENT into the counterweight — ledge bare, grit on the lens'
-      : cushioned
-        ? 'SAND heaped under the ledge — leap costs −1 pip'
-        : 'SAND poured away — bare iron, leap costs −2 pips',
-    cx, p.y + 218,
+    dumped ? 'SAND SPENT — ledge bare' : cushioned ? 'SAND HEAPED — leap −1 pip' : 'SAND AWAY — leap −2 pips',
+    cx, p.y + 268,
   );
-  // decision one, on the brass: dump the sand or keep its cushion
   const sandBtn = scaleSandButton();
   const sandHot = view.hoverId === sandBtn.id && !dumped;
   ctx.fillStyle = dumped ? '#3a2c14' : sandHot ? '#8a5a1e' : '#5c421c';
   ctx.strokeStyle = dumped ? '#7a5a24' : sandHot ? '#ffe9a8' : '#e9c46a';
-  ctx.lineWidth = sandHot ? 3.4 : 2.4;
-  roundRect(ctx, sandBtn.rect.x, sandBtn.rect.y, sandBtn.rect.w, sandBtn.rect.h, 11);
+  ctx.lineWidth = sandHot ? 3.6 : 2.6;
+  roundRect(ctx, sandBtn.rect.x, sandBtn.rect.y, sandBtn.rect.w, sandBtn.rect.h, 12);
   ctx.fill(); ctx.stroke();
   ctx.fillStyle = dumped ? '#c9a86a' : '#ffe9a8';
-  ctx.font = 'bold 15.5px Georgia, serif';
+  ctx.font = 'bold 19px Georgia, serif';
   ctx.fillText(
-    dumped
-      ? `✓ SAND DUMPED — flicker paid · pump displaces +${pumpPips(state)} gross · net +1`
-      : `DUMP THE SAND?  flicker −1 now · pump displaces +${pumpPips(state) + 2} gross · net +1`,
-    cx, sandBtn.rect.y + 27,
+    dumped ? `✓ SAND DUMPED · pump +${pumpPips(state)} · net +1` : `DUMP THE SAND?  −1 now · pump +${pumpPips(state) + 2} · net +1`,
+    cx, sandBtn.rect.y + 32,
   );
-  // notch buttons: arm first
   for (const btn of scaleNotchButtons()) {
     const hot = view.hoverId === btn.id;
     const isArmed = armed === btn.notch;
     ctx.fillStyle = isArmed ? '#8a5a1e' : hot ? '#1d4a56' : '#0f2c36';
     ctx.strokeStyle = isArmed || hot ? '#ffe9a8' : '#c9973f';
-    ctx.lineWidth = isArmed || hot ? 3.4 : 2.2;
+    ctx.lineWidth = isArmed || hot ? 3.6 : 2.4;
     roundRect(ctx, btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h, 12); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 24px Georgia, serif';
-    ctx.fillText('I'.repeat(btn.notch), btn.rect.x + btn.rect.w / 2, btn.rect.y + 29);
-    ctx.font = 'bold 12.5px Georgia, serif'; ctx.fillStyle = isArmed ? '#ffe9a8' : '#b8d4d8';
-    ctx.fillText(isArmed ? `NOTCH ${btn.notch} ARMED` : `NOTCH ${btn.notch}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + 48);
+    ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 28px Georgia, serif';
+    ctx.fillText('I'.repeat(btn.notch), btn.rect.x + btn.rect.w / 2, btn.rect.y + 34);
+    ctx.font = 'bold 14px Georgia, serif'; ctx.fillStyle = isArmed ? '#ffe9a8' : '#b8d4d8';
+    ctx.fillText(isArmed ? `NOTCH ${btn.notch} ARMED` : `NOTCH ${btn.notch}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + 54);
   }
-  // route buttons: decision two, both prices written on the brass
   const turns = routeTurns(state.config.theme);
   const routes = [
     {
       btn: scaleRouteButtons()[0],
-      title: `PUMP TO WREN  +${pumpPips(state)} PIPS`,
-      lines: dumped
-        ? ['Sand rides the pump down.', 'Rail forecast is exact.', `Door overhead · ${turns.pump} turns`]
-        : ['Her lamp flares. Lens reads', 'on its wall, door overhead.', `Rail forecast is exact · ${turns.pump} turns`],
-      fill: '#1d5c43', hotFill: '#2e7d5b',
+      title: `PUMP TO WREN +${pumpPips(state)}`,
+      lines: ['Her lamp flares bright.', `Out in ${turns.pump} turns.`],
+      fill: '#14532d', hotFill: '#1d7a43',
     },
     {
-      btn: scaleRouteButtons()[1], title: 'KEEP THE OIL  +0',
-      lines: dumped
-        ? ['Lens + winch charged, grit', 'on the glass. Flicker paid.', 'Rail forecast is exact.']
-        : ['Lens + winch charged. Leap', `for the key, out in ${turns.leap} turns.`, 'Her lamp pays for your speed'],
-      fill: '#6d3a1e', hotFill: '#8a4a24',
+      btn: scaleRouteButtons()[1], title: 'KEEP THE OIL +0',
+      lines: ['Lens + winch charged.', `Leap out in ${turns.leap} turns.`],
+      fill: '#7c2d12', hotFill: '#9a3412',
     },
   ];
   for (const r of routes) {
     const hot = view.hoverId === r.btn.id;
     const ready = armed !== null;
     ctx.fillStyle = ready ? (hot ? r.hotFill : r.fill) : '#12262e';
-    ctx.strokeStyle = ready ? (hot ? '#ffe9a8' : '#e9c46a') : '#3d5a63';
-    ctx.lineWidth = hot && ready ? 3.6 : 2.4;
+    ctx.strokeStyle = ready ? (hot ? '#ffffff' : '#ffe9a8') : '#3d5a63';
+    ctx.lineWidth = hot && ready ? 4 : 3;
     roundRect(ctx, r.btn.rect.x, r.btn.rect.y, r.btn.rect.w, r.btn.rect.h, 14); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = ready ? '#f4ead5' : '#6d8a91';
-    ctx.font = 'bold 19px Georgia, serif';
-    ctx.fillText(r.title, r.btn.rect.x + r.btn.rect.w / 2, r.btn.rect.y + 32);
-    ctx.font = '15px Georgia, serif';
+    ctx.fillStyle = ready ? '#ffffff' : '#6d8a91';
+    ctx.font = 'bold 26px Georgia, serif';
+    ctx.fillText(r.title, r.btn.rect.x + r.btn.rect.w / 2, r.btn.rect.y + 42);
+    ctx.font = 'bold 17px Georgia, serif';
     ctx.fillStyle = ready ? '#ffe9a8' : '#55707a';
     r.lines.forEach((line, i) => {
-      ctx.fillText(line, r.btn.rect.x + r.btn.rect.w / 2, r.btn.rect.y + 56 + i * 19);
+      ctx.fillText(line, r.btn.rect.x + r.btn.rect.w / 2, r.btn.rect.y + 72 + i * 23);
     });
   }
-  ctx.fillStyle = '#b8d4d8'; ctx.font = 'italic 14.5px Georgia, serif';
-  ctx.fillText(armed === null
-    ? 'Arm a notch first (keys 1–3). The route you pick cannot be undone.'
-    : `Notch ${armed} armed. Now choose where the oil goes — there is no undo.`, cx, p.y + p.h - 14);
   ctx.restore();
 }

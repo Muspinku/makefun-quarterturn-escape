@@ -162,7 +162,7 @@ export function routeLabel(state) {
   if (!f.scaleOpen) {
     return f.sandDumped
       ? `SAND DUMPED · flicker paid, pump displaces +${pumpPips(state)} (net +1)`
-      : 'undecided — sand first, then the scale';
+      : 'undecided — sand, then scale';
   }
   const turns = routeTurns(state.config.theme);
   if (f.oilRoute === 'pump') {
@@ -291,7 +291,7 @@ export function endingLine(state) {
 export function objectiveFor(state) {
   const f = state.flags;
   const c = state.config;
-  if (f.escaped) return 'Escaped. The vault keeps your scratches.';
+  if (f.escaped) return 'Escaped — toward Wren and her lamp.';
   if (!f.clueSeen) return 'Objective: read the star chart hiding in plain sight.';
   if (!f.safeOpen) return 'Objective: turn the safe dial in the chart\'s symbol order.';
   if (!f.crankInstalled) return 'Objective: select the crank, click the great ring to fit it.';

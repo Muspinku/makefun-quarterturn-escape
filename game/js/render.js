@@ -2,7 +2,7 @@
 // the rotating teal-and-brass vault, the upright HUD that never turns with
 // it, the inventory bar, lock panels, loose objects raining sideways, dust,
 // lamp swing and particles. Screenshot-first: dense, readable, no empty air.
-import { ROOM, ROOM_CENTER, FURNITURE, clueSpotPoint, roomHotspots, roomToScreen } from './room.js';
+import { ROOM, ROOM_CENTER, ROOM_UNITS, ROOM_SCALE, FURNITURE, clueSpotPoint, roomHotspots, roomToScreen } from './room.js';
 import { INVENTORY_BAR, INVENTORY_SLOTS, inventorySlotRect, drawItemIcon, itemName, ITEM_DEFS } from './inventory.js';
 import { drawDialPanel, drawKeypadPanel, drawScalePanel, drawDialSymbol, roundRect, DIAL_PANEL, KEYPAD_PANEL, SCALE_PANEL } from './locks.js';
 import {
@@ -14,12 +14,12 @@ import { SYMBOL_NAMES, SEEDED_ROOM_COUNT } from './seed.js';
 import { DEPTH_RAIL, depthButtons, depthFlags, legacyDef, sealLocked, forecastLineFromNow, depthFeatsFor, DEPTH_FEAT_DEFS, knockAvailable } from './depth.js';
 
 export const UI_BUTTONS = {
-  rotateLeft: { id: 'rotate-left', rect: { x: 918, y: 150, w: 158, h: 64 }, label: '◀ ROTATE' },
-  rotateRight: { id: 'rotate-right', rect: { x: 1088, y: 150, w: 158, h: 64 }, label: 'ROTATE ▶' },
-  knock: { id: 'knock', rect: { x: 918, y: 462, w: 326, h: 48 }, label: 'KNOCK — WREN ANSWERS' },
-  hint: { id: 'hint', rect: { x: 918, y: 518, w: 158, h: 42 }, label: 'HINT' },
-  restart: { id: 'restart', rect: { x: 1088, y: 518, w: 158, h: 42 }, label: 'RESET RUN' },
-  nextRun: { id: 'next-run', rect: { x: 520, y: 470, w: 240, h: 58 }, label: 'NEXT RUN ▶' },
+  rotateLeft: { id: 'rotate-left', rect: { x: 976, y: 118, w: 132, h: 58 }, label: '◀ ROTATE' },
+  rotateRight: { id: 'rotate-right', rect: { x: 1118, y: 118, w: 132, h: 58 }, label: 'ROTATE ▶' },
+  knock: { id: 'knock', rect: { x: 976, y: 398, w: 274, h: 54 }, label: 'KNOCK — WREN ANSWERS' },
+  hint: { id: 'hint', rect: { x: 976, y: 464, w: 132, h: 46 }, label: 'HINT' },
+  restart: { id: 'restart', rect: { x: 1118, y: 464, w: 132, h: 46 }, label: 'RESET RUN' },
+  nextRun: { id: 'next-run', rect: { x: 606, y: 566, w: 240, h: 56 }, label: 'NEXT RUN ▶' },
 };
 
 const INK = '#f4ead5';
@@ -73,12 +73,9 @@ function uprightLabel(ctx, view, x, y, text, { size = 14, color = INK, pill = tr
 
 function flushLabels(ctx, view, state) {
   const panelRect = view.panel === 'scale' ? SCALE_PANEL : view.panel === 'dial' ? DIAL_PANEL : view.panel === 'keypad' ? KEYPAD_PANEL : null;
-  const queue = (labelQueue ?? []).filter((label) => {
-    // Ending frame stays clean: secondary labels retire once the door is
-    // open, so EXIT + Wren + ladder own the shot (R5 shot4 label stack).
-    if (state && state.flags.doorOpen && label.minor) return false;
-    return true;
-  });
+  // Juri fix 7: micro-labels are dead at contact-sheet size, so minor
+  // labels retire everywhere — only hook-bearing words stay on the room.
+  const queue = (labelQueue ?? []).filter((label) => !label.minor);
   labelQueue = null;
   // place every label first, clamped inside the room, then push apart
   // any that collide — no label may clip an edge or sit on another
@@ -178,19 +175,21 @@ function drawBackdrop(ctx, view) {
 }
 
 function drawTopHud(ctx, state) {
-  panelBox(ctx, 16, 10, 1248, 54);
+  // Slim HUD, no staged meta (juri fix 5): no RUN/SEED, no 0:01 timer.
+  // The hook and Wren's pips are the whole headline.
+  panelBox(ctx, 12, 6, 1256, 38);
   ctx.textAlign = 'left';
   ctx.fillStyle = GOLD;
-  ctx.font = 'bold 34px Georgia, serif';
-  ctx.fillText('QUARTERTURN', 34, 48);
-  ctx.fillStyle = MIST;
-  ctx.font = 'italic 15px Georgia, serif';
-  ctx.fillText('every turn dims Wren\'s lamp', 302, 47);
+  ctx.font = 'bold 27px Georgia, serif';
+  ctx.fillText('QUARTERTURN', 28, 34);
+  ctx.fillStyle = '#ffe9a8';
+  ctx.font = 'italic bold 18px Georgia, serif';
+  ctx.fillText('every turn dims Wren\'s lamp', 262, 33);
   ctx.textAlign = 'right';
   ctx.fillStyle = INK;
-  ctx.font = 'bold 19px Georgia, serif';
+  ctx.font = 'bold 20px Georgia, serif';
   const locks = locksOpened(state);
-  ctx.fillText(`RUN ${state.run} · SEED ${state.seed}   LOCKS ${locks}/5 ${'★'.repeat(locks)}${'·'.repeat(5 - locks)}   WREN'S LAMP ${'●'.repeat(state.wrenOil)}${'○'.repeat(Math.max(0, 8 - state.wrenOil))}   TURNS ${state.rotations}   ${formatClock(elapsedSeconds(state))}`, 1246, 46);
+  ctx.fillText(`LOCKS ${locks}/5 ${'★'.repeat(locks)}${'·'.repeat(5 - locks)}    WREN'S LAMP ${'●'.repeat(state.wrenOil)}${'○'.repeat(Math.max(0, 8 - state.wrenOil))}    TURNS ${state.rotations}`, 1240, 33);
 }
 
 
@@ -268,14 +267,10 @@ function drawDepthRail(ctx, state, meta) {
   roundRect(ctx, DEPTH_RAIL.x, DEPTH_RAIL.y, DEPTH_RAIL.w, DEPTH_RAIL.h, 12); ctx.fill(); ctx.stroke();
   ctx.textAlign = 'left';
   ctx.fillStyle = GOLD;
-  ctx.font = 'bold 15px Georgia, serif';
-  ctx.fillText('SEALS · ONE OF 4', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + 18);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#ffb27a';
-  ctx.font = 'bold 12.5px Georgia, serif';
-  ctx.fillText(legacy.name, DEPTH_RAIL.x + DEPTH_RAIL.w - 8, DEPTH_RAIL.y + 18);
-  const sealSub = { iron: 'soft leap', glass: 'pump +2', bare: 'old prices' };
-  const toolSub = { 'ember-flask': '+2 pips', 'iron-shod': 'free leap', 'glass-prism': 'flare +2', 'key-net': 'catch −1' };
+  ctx.font = 'bold 17px Georgia, serif';
+  ctx.fillText('SEALS · ONE OF 4', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + 20);
+  // Juri fix 7: pip prices live in ONE big forecast line below, not in
+  // a dozen micro-subs. Buttons carry name + state word only.
   for (const btn of depthButtons()) {
     const isSeal = btn.kind === 'seal';
     const chosen = isSeal ? d.seal === btn.key : d.tool === btn.key;
@@ -288,124 +283,116 @@ function drawDepthRail(ctx, state, meta) {
     roundRect(ctx, btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h, 8); ctx.fill(); ctx.stroke();
     const sub = locked ? 'LOCKED'
       : spent ? (d.toolArmed ? 'ARMED' : 'SPENT')
-      : chosen && !isSeal ? 'use it ▸'
-      : isSeal ? sealSub[btn.key] : toolSub[btn.key];
+      : chosen && !isSeal ? 'use it ▸' : '';
     if (isSeal) {
       ctx.textAlign = 'center';
       ctx.fillStyle = chosen ? '#ffe9a8' : locked ? '#ffb4a2' : lost ? '#a8c2c9' : INK;
-      ctx.font = 'bold 16px Georgia, serif';
-      ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + 16);
-      ctx.font = 'italic 12.5px Georgia, serif';
+      ctx.font = 'bold 18px Georgia, serif';
+      ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + (sub ? 18 : 27));
+      ctx.font = 'bold italic 13px Georgia, serif';
       ctx.fillStyle = chosen ? '#f4ead5' : MIST;
-      ctx.fillText(sub, btn.rect.x + btn.rect.w / 2, btn.rect.y + 30);
+      if (sub) ctx.fillText(sub, btn.rect.x + btn.rect.w / 2, btn.rect.y + 34);
     } else {
-      drawToolIcon(ctx, btn.key, btn.rect.x + 19, btn.rect.y + btn.rect.h / 2, lost);
+      drawToolIcon(ctx, btn.key, btn.rect.x + 22, btn.rect.y + btn.rect.h / 2, lost);
       ctx.textAlign = 'left';
       ctx.fillStyle = chosen ? '#ffe9a8' : lost ? '#a8c2c9' : INK;
-      ctx.font = 'bold 16px Georgia, serif';
-      ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + 38, btn.rect.y + 16);
-      ctx.font = 'italic 13px Georgia, serif';
+      ctx.font = 'bold 18px Georgia, serif';
+      ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + 42, btn.rect.y + (sub ? 18 : 27));
+      ctx.font = 'bold italic 13px Georgia, serif';
       ctx.fillStyle = chosen ? '#f4ead5' : MIST;
-      ctx.fillText(sub, btn.rect.x + 38, btn.rect.y + 30);
+      if (sub) ctx.fillText(sub, btn.rect.x + 42, btn.rect.y + 34);
     }
   }
   ctx.textAlign = 'left';
-  // Forecast gets its own big line (R5 micro-text lesson): numbers
-  // first, readable at thumbnail size; lock order of this theme
-  // under it. R9: priced from the state as it stands — extra turns
-  // already dimmed her, and foreclosed routes stop advertising.
+  // Juri fix 7: ONE big forecast line carries every pip price.
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 14px Georgia, serif';
+  ctx.fillText('FORECAST — LAMP AT THE DOOR', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 34);
   ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'bold 15px Georgia, serif';
   const line = state.flags.lensRead
     ? `CODE ${state.config.keypadCode} — keypad, then the door`
     : (d.seal || d.tool)
       ? forecastLineFromNow(state, 8)
       : 'seal + tool re-price every route';
-  let fSize = 15;
-  while (ctx.measureText(line).width > DEPTH_RAIL.w - 14 && fSize > 12) {
+  let fSize = 20;
+  ctx.font = `bold ${fSize}px Georgia, serif`;
+  while (ctx.measureText(line).width > DEPTH_RAIL.w - 14 && fSize > 15) {
     fSize -= 0.5;
     ctx.font = `bold ${fSize}px Georgia, serif`;
   }
-  ctx.fillText(line, DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 24);
-  ctx.fillStyle = '#ffb27a';
-  ctx.font = 'bold italic 13px Georgia, serif';
-  ctx.fillText(state.config.theme.order === 'long'
-    ? 'LONG ORDER: lens before scale · +1 turn/oil'
-    : 'CLASSIC ORDER: scale wall before lens', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 7);
+  ctx.fillText(line, DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 10);
 }
 
 function drawLeftPanel(ctx, state, meta) {
-  panelBox(ctx, 16, 74, 298, 552);
+  panelBox(ctx, 12, 48, 310, 612);
   ctx.textAlign = 'left';
   ctx.fillStyle = GOLD;
-  ctx.font = 'bold 21px Georgia, serif';
-  ctx.fillText('VAULT LOG', 36, 108);
+  ctx.font = 'bold 23px Georgia, serif';
+  ctx.fillText('VAULT LOG', 30, 82);
   const f = state.flags;
+  // Five locks, five big rows — no micro-notes under them (juri fix 7).
   const rows = [
-    ['1 · SYMBOL DIAL SAFE', f.safeOpen, f.safeOpen ? 'crank handle won' : 'chart order turns it'],
-    ['2 · GRAVITY DRAWER', f.drawerOpen && f.tokenTaken, f.tokenTaken ? 'iron token + Wren\'s note' : 'turn to the drawer wall'],
-    ['3 · COUNTERWEIGHT SCALE', f.scaleOpen, f.scaleOpen ? (f.oilRoute === 'pump' ? (f.sandDumped ? 'sand spent, lamp BLAZING' : 'oil pumped back to Wren') : 'oil KEPT — lens+winch charged') : f.sandDumped ? `sand dumped — pump +${pumpPips(state)} gross, net +1` : 'sand decision, then route the oil'],
-    ['4 · LENS + KEYPAD', f.keypadOk, f.keypadOk ? 'bolt released' : f.lensCharged ? 'charged lens reads any wall' : 'lens reads the code'],
-    ['5 · CEILING DOOR', f.doorOpen, f.doorOpen ? 'open — climb out' : f.winchCharged ? 'winch hauls it sideways' : 'brass key, upside-down'],
+    ['1 · SYMBOL DIAL SAFE', f.safeOpen],
+    ['2 · GRAVITY DRAWER', f.drawerOpen && f.tokenTaken],
+    ['3 · COUNTERWEIGHT SCALE', f.scaleOpen],
+    ['4 · LENS + KEYPAD', f.keypadOk],
+    ['5 · CEILING DOOR', f.doorOpen],
   ];
-  rows.forEach(([title, done, note], i) => {
-    const y = 116 + i * 36;
+  rows.forEach(([title, done], i) => {
+    const y = 92 + i * 38;
     ctx.fillStyle = done ? '#1d5c43' : TEAL_DARK;
     ctx.strokeStyle = done ? '#9fe8b8' : BRASS;
     ctx.lineWidth = 2;
-    roundRect(ctx, 32, y, 266, 32, 10); ctx.fill(); ctx.stroke();
+    roundRect(ctx, 28, y, 278, 34, 10); ctx.fill(); ctx.stroke();
     ctx.fillStyle = done ? '#9fe8b8' : GOLD;
-    ctx.font = 'bold 22px Georgia, serif';
-    ctx.fillText(done ? '✓' : '○', 44, y + 24);
+    ctx.font = 'bold 24px Georgia, serif';
+    ctx.fillText(done ? '✓' : '○', 42, y + 26);
     ctx.fillStyle = INK;
-    ctx.font = 'bold 15px Georgia, serif';
-    ctx.fillText(title, 74, y + 14);
-    ctx.fillStyle = MIST;
-    ctx.font = 'italic 13.5px Georgia, serif';
-    ctx.fillText(note, 74, y + 28);
+    ctx.font = 'bold 15.5px Georgia, serif';
+    ctx.fillText(title, 76, y + 23);
   });
   if (f.tokenTaken) drawDepthRail(ctx, state, meta);
-  ctx.fillStyle = GOLD;
-  ctx.font = 'bold 17px Georgia, serif';
-  if (!f.tokenTaken) ctx.fillText('STAR CHART', 36, 330);
-  if (f.clueSeen && !f.tokenTaken) {
-    state.config.symbolOrder.forEach((symbol, i) => {
-      const x = 52 + i * 62;
-      ctx.fillStyle = TEAL_DARK;
-      ctx.strokeStyle = BRASS; ctx.lineWidth = 2;
-      roundRect(ctx, x - 24, 340, 50, 50, 9); ctx.fill(); ctx.stroke();
-      drawDialSymbol(ctx, symbol, x + 1, 360, 32, GOLD);
-      ctx.fillStyle = INK; ctx.font = 'bold 11px Georgia, serif'; ctx.textAlign = 'center';
-      ctx.fillText(SYMBOL_NAMES[symbol], x + 1, 386);
-      ctx.textAlign = 'left';
-      if (i < 3) { ctx.fillStyle = GOLD; ctx.font = 'bold 18px Georgia, serif'; ctx.fillText('›', x + 30, 368); }
-    });
-  } else if (!f.tokenTaken) {
-    ctx.fillStyle = MIST;
-    ctx.font = 'italic 15.5px Georgia, serif';
-    wrapText(ctx, 'A framed chart hides in plain sight somewhere on these walls. Click it.', 36, 356, 258, 21, 3);
+  if (!f.tokenTaken) {
+    // The star-chart clue, big enough to read shrunk (juri fix 2).
+    ctx.fillStyle = GOLD;
+    ctx.font = 'bold 20px Georgia, serif';
+    ctx.fillText('STAR CHART CLUE', 30, 318);
+    if (f.clueSeen) {
+      state.config.symbolOrder.forEach((symbol, i) => {
+        const x = 62 + i * 68;
+        ctx.fillStyle = TEAL_DARK;
+        ctx.strokeStyle = GOLD; ctx.lineWidth = 2.6;
+        roundRect(ctx, x - 29, 332, 58, 62, 10); ctx.fill(); ctx.stroke();
+        drawDialSymbol(ctx, symbol, x, 360, 42, '#ffe9a8');
+        ctx.fillStyle = INK; ctx.font = 'bold 13px Georgia, serif'; ctx.textAlign = 'center';
+        ctx.fillText(SYMBOL_NAMES[symbol], x, 390);
+        ctx.textAlign = 'left';
+        if (i < 3) { ctx.fillStyle = GOLD; ctx.font = 'bold 22px Georgia, serif'; ctx.fillText('›', x + 32, 368); }
+      });
+      ctx.fillStyle = '#ffe9a8';
+      ctx.font = 'italic bold 16px Georgia, serif';
+      ctx.fillText('Turn the safe dial in this order.', 30, 428);
+    } else {
+      ctx.fillStyle = MIST;
+      ctx.font = 'italic 17px Georgia, serif';
+      wrapText(ctx, 'A framed chart hides in plain sight on these walls. Click it.', 30, 352, 272, 23, 3);
+    }
+    if (f.lensRead) {
+      ctx.fillStyle = '#ffe9a8';
+      ctx.font = 'bold 19px Georgia, serif';
+      ctx.fillText(`LENS CODE: ${state.config.keypadCode}`, 30, 462);
+    }
   }
-  if (f.lensRead && !f.tokenTaken) {
-    ctx.fillStyle = '#ffe9a8';
-    ctx.font = 'bold 15px Georgia, serif';
-    ctx.fillText(`lens-read code: ${state.config.keypadCode}`, 36, 420);
-  }
   ctx.fillStyle = GOLD;
-  ctx.font = 'bold 17px Georgia, serif';
-  ctx.fillText('OBJECTIVE', 36, 496);
+  ctx.font = 'bold 18px Georgia, serif';
+  ctx.fillText('OBJECTIVE', 30, 500);
   ctx.fillStyle = INK;
-  ctx.font = 'bold 16.5px Georgia, serif';
-  wrapText(ctx, objectiveFor(state).replace('Objective: ', ''), 36, 516, 260, 20, 3);
+  ctx.font = 'bold 17px Georgia, serif';
+  wrapText(ctx, objectiveFor(state).replace('Objective: ', ''), 30, 524, 274, 21, 3);
   ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'italic 15px Georgia, serif';
-  wrapText(ctx, state.message, 36, 580, 260, 18, 2);
-  ctx.fillStyle = MIST;
-  ctx.font = '14px Georgia, serif';
-  ctx.fillText(meta.bestRotations
-    ? `Best ${meta.bestRotations} turns · ${formatClock(meta.bestTime || 0)} · escapes ${meta.escapes} · scratches ${meta.scratches}`
-    : `Escapes ${meta.escapes} · scratches ${meta.scratches} · no escape yet`, 36, 618);
+  ctx.font = 'italic 15.5px Georgia, serif';
+  wrapText(ctx, state.message, 30, 600, 274, 19, 3);
 }
-
 function drawButton(ctx, btn, view, enabled, sub) {
   const hot = view.hoverId === btn.id && enabled;
   ctx.fillStyle = !enabled ? '#12262e' : hot ? '#8a5a1e' : '#5c421c';
@@ -426,78 +413,64 @@ function drawButton(ctx, btn, view, enabled, sub) {
 }
 
 function drawRightPanel(ctx, state, view, meta) {
-  panelBox(ctx, 898, 74, 366, 552);
+  panelBox(ctx, 958, 48, 310, 612);
   ctx.textAlign = 'left';
   ctx.fillStyle = GOLD;
-  ctx.font = 'bold 21px Georgia, serif';
-  ctx.fillText('THE GREAT RING', 918, 108);
-  ctx.fillStyle = MIST;
-  ctx.font = 'italic 15px Georgia, serif';
-  ctx.fillText(state.flags.crankInstalled ? 'One turn = 90° of gravity = one pip of Wren\'s light.' : 'The ring socket is empty. Win the crank.', 918, 132);
-  drawButton(ctx, UI_BUTTONS.rotateLeft, view, state.flags.crankInstalled, 'Q · dims Wren\'s lamp');
-  drawButton(ctx, UI_BUTTONS.rotateRight, view, state.flags.crankInstalled, 'E · dims Wren\'s lamp');
+  ctx.font = 'bold 23px Georgia, serif';
+  ctx.fillText('THE GREAT RING', 976, 82);
+  ctx.fillStyle = '#ffe9a8';
+  ctx.font = 'italic bold 15.5px Georgia, serif';
+  ctx.fillText(state.flags.crankInstalled ? 'One turn = 90° gravity = one pip.' : 'Win the crank to turn gravity.', 976, 106);
+  drawButton(ctx, UI_BUTTONS.rotateLeft, view, state.flags.crankInstalled, null);
+  drawButton(ctx, UI_BUTTONS.rotateRight, view, state.flags.crankInstalled, null);
   // compass: which wall is the floor now
-  const cx = 982;
-  const cy = 300;
+  const cx = 1042;
+  const cy = 256;
   ctx.fillStyle = TEAL_DARK;
   ctx.strokeStyle = BRASS; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(cx, cy, 62, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, 56, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   const names = ['FLOOR ↓', 'FLOOR ←', 'FLOOR ↑', 'FLOOR →'];
   const orient = ((state.orientation % 4) + 4) % 4;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(view.angle);
   ctx.fillStyle = GOLD;
-  ctx.beginPath(); ctx.moveTo(54, 0); ctx.lineTo(30, 10); ctx.lineTo(30, -10); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(48, 0); ctx.lineTo(26, 10); ctx.lineTo(26, -10); ctx.closePath(); ctx.fill();
   ctx.restore();
-  // DOOR marker rides the compass rim but its word stays upright
-  const doorMarkX = cx - Math.cos(view.angle) * 34;
-  const doorMarkY = cy - Math.sin(view.angle) * 34;
+  const doorMarkX = cx - Math.cos(view.angle) * 32;
+  const doorMarkY = cy - Math.sin(view.angle) * 32;
   ctx.fillStyle = INK; ctx.font = 'bold 14px Georgia, serif'; ctx.textAlign = 'center';
   ctx.fillText('DOOR', doorMarkX, doorMarkY + 5);
-  ctx.fillStyle = INK; ctx.font = 'bold 17px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText(names[orient], cx, cy + 88);
+  ctx.font = 'bold 18px Georgia, serif';
+  ctx.fillText(names[orient], cx, cy + 84);
   ctx.textAlign = 'left';
-  // Wren's lamp: the price of every turn, in pips
-  ctx.fillStyle = GOLD; ctx.font = 'bold 16px Georgia, serif';
-  ctx.fillText("WREN'S LAMP", 1088, 252);
+  // Wren's lamp pips, big: the price of every turn (juri fix 1)
+  ctx.fillStyle = GOLD; ctx.font = 'bold 17px Georgia, serif';
+  ctx.fillText("WREN'S LAMP", 1122, 216);
   for (let i = 0; i < 8; i++) {
-    const px = 1098 + i * 19;
+    const px = 1130 + i * 15.5;
     const lit = i < state.wrenOil;
     if (lit) {
-      const glow = ctx.createRadialGradient(px, 276, 1, px, 276, 15);
-      glow.addColorStop(0, 'rgba(255,233,168,0.85)');
+      const glow = ctx.createRadialGradient(px, 242, 1, px, 242, 15);
+      glow.addColorStop(0, 'rgba(255,233,168,0.9)');
       glow.addColorStop(1, 'rgba(255,233,168,0)');
       ctx.fillStyle = glow;
-      ctx.beginPath(); ctx.arc(px, 276, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px, 242, 15, 0, Math.PI * 2); ctx.fill();
     }
     ctx.fillStyle = lit ? (state.wrenOil <= 2 ? '#e88a8a' : '#ffe9a8') : '#33555f';
-    ctx.beginPath(); ctx.arc(px, 276, 6.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(px, 242, 6.8, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.fillStyle = INK; ctx.font = '15px Georgia, serif';
-  ctx.fillText(state.wrenOil > 0 ? `${state.wrenOil} pip${state.wrenOil === 1 ? '' : 's'} of her light left` : 'her lamp is dark', 1088, 306);
+  ctx.fillStyle = INK; ctx.font = 'bold 17px Georgia, serif';
+  ctx.fillText(state.wrenOil > 0 ? `${state.wrenOil} pips left` : 'lamp dark', 1122, 276);
   ctx.fillStyle = '#ffe9a8'; ctx.font = 'italic 14.5px Georgia, serif';
-  wrapText(ctx, wrenLine(state), 1088, 330, 158, 19, 4);
-  // the route: undecided until the scale, then the run's whole character
-  ctx.fillStyle = GOLD; ctx.font = 'bold 17px Georgia, serif';
-  ctx.fillText('THE ROUTE', 918, 412);
+  wrapText(ctx, state.flags.escaped ? 'Wren is laughing in the light.' : wrenLine(state), 1122, 300, 126, 18, 3);
+  // the route, one big line
+  ctx.fillStyle = GOLD; ctx.font = 'bold 18px Georgia, serif';
+  ctx.fillText('THE ROUTE', 976, 362);
   ctx.fillStyle = state.flags.oilRoute === 'keep' ? '#ffb27a' : INK;
-  ctx.font = 'bold 15.5px Georgia, serif';
-  wrapText(ctx, routeLabel(state), 918, 432, 326, 18, 1);
-  ctx.fillStyle = MIST; ctx.font = '14.5px Georgia, serif';
-  const sandLine = state.flags.keyCaught
-    ? 'Net caught the key mid-fall (−1). No leap, no second fall.'
-    : state.flags.keyTaken
-    ? (state.flags.leapt ? 'You leapt for the key. The oil remembers.' : 'Key in hand — no leap needed.')
-    : state.flags.sandDumped
-      ? `Sand spent: flicker paid, pump displaces +${pumpPips(state)} (net +1), leap bare −2.`
-      : state.flags.keyStage === 1
-        ? `Key on ledge: LEAP −${leapOilCost(state)} pip${leapOilCost(state) === 1 ? '' : 's'}${sandCushioned(state) ? ' (sand cushion)' : ' (bare iron)'} · or dump sand`
-        : 'Sand: cushion the leap, or dump it (net +1 pump).';
-  wrapText(ctx, sandLine, 918, 452, 326, 17, 1);
-  // The answering knock: one wide button under Wren's lamp, its whole
-  // price on its face. Gold while the window stands open at the
-  // drawer, green once she has answered, grey once you turned away.
+  ctx.font = 'bold 15px Georgia, serif';
+  wrapText(ctx, routeLabel(state), 976, 386, 274, 19, 1);
+  // The answering knock: price on its face, nothing under it.
   {
     const d = depthFlags(state);
     const open = knockAvailable(state);
@@ -511,48 +484,27 @@ function drawRightPanel(ctx, state, view, meta) {
     ctx.textAlign = 'center';
     ctx.fillStyle = d.knocked ? '#c9f5d8' : open ? '#ffe9a8' : '#6d8a91';
     ctx.font = 'bold 19px Georgia, serif';
-    ctx.fillText(d.knocked ? '✓ SHE ANSWERED THE KNOCK' : open ? 'KNOCK — WREN ANSWERS +2' : 'KNOCK — AT THE DRAWER ONLY', btn.rect.x + btn.rect.w / 2, btn.rect.y + 21);
-    ctx.font = 'italic 13px Georgia, serif';
-    ctx.fillStyle = d.knocked ? '#eafff1' : open ? INK : '#6d8a91';
-    ctx.fillText(d.knocked ? 'pump −2 · cushion scattered · shutter paid on the turn' : '+2 now · pump −2 · next turn dims double · cushion gone', btn.rect.x + btn.rect.w / 2, btn.rect.y + 39);
+    ctx.fillText(d.knocked ? '✓ SHE ANSWERED +2' : open ? 'KNOCK — WREN ANSWERS +2' : 'KNOCK AT THE DRAWER', btn.rect.x + btn.rect.w / 2, btn.rect.y + 35);
     ctx.textAlign = 'left';
   }
   drawButton(ctx, UI_BUTTONS.hint, view, true, null);
   drawButton(ctx, UI_BUTTONS.restart, view, true, null);
-  // feats: earned names at reading size, not eight micro chips (R7).
-  // The count carries the scope; the line carries what you actually did.
   const earnedNow = featsFor(state);
   const earnedEver = new Set([...(meta.feats || []), ...earnedNow]);
   const depthEver = new Set([...(meta.depthFeats || []), ...depthFeatsFor(state)]);
-  ctx.fillStyle = GOLD; ctx.font = 'bold 16px Georgia, serif';
-  ctx.fillText(`FEATS ${earnedEver.size}/${FEAT_DEFS.length} · DEPTH ${depthEver.size}/${DEPTH_FEAT_DEFS.length}`, 918, 586);
-  ctx.fillStyle = MIST; ctx.font = 'italic 13px Georgia, serif';
-  ctx.textAlign = 'right';
-  ctx.fillText(`${state.config.theme.order.toUpperCase()} ORDER`, 1246, 586);
-  ctx.textAlign = 'left';
-  const earnedChips = [
-    ...FEAT_DEFS.filter((feat) => earnedEver.has(feat.id)).map((feat) => feat.chip),
-    ...DEPTH_FEAT_DEFS.filter((feat) => depthEver.has(feat.id)).map((feat) => feat.chip),
-  ];
-  ctx.fillStyle = '#ffe9a8';
-  const chipsLine = earnedChips.length ? earnedChips.join(' · ') : 'no feats yet — the vault is watching';
-  let chipSize = 14.5;
-  ctx.font = `bold ${chipSize}px Georgia, serif`;
-  while (ctx.measureText(chipsLine).width > 326 && chipSize > 11) {
-    chipSize -= 0.5;
-    ctx.font = `bold ${chipSize}px Georgia, serif`;
-  }
-  ctx.fillText(chipsLine, 918, 606);
-  ctx.fillStyle = GOLD; ctx.font = 'bold 14px Georgia, serif';
-  ctx.fillText(`${SEEDED_ROOM_COUNT.toLocaleString('en-US')} rooms · 12 × 24 × 8 × 4 × 2 × 3, every factor real`, 918, 624);
+  ctx.fillStyle = GOLD; ctx.font = 'bold 17px Georgia, serif';
+  ctx.fillText(`FEATS ${earnedEver.size}/${FEAT_DEFS.length} · DEPTH ${depthEver.size}/${DEPTH_FEAT_DEFS.length}`, 976, 544);
+  // Scope in two big lines, no factor micro-text (juri fix 7).
+  ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 23px Georgia, serif';
+  ctx.fillText('5 LOCKS · 180 PLANS', 976, 584);
+  ctx.fillText('55,296 ROOMS', 976, 618);
 }
-
 function drawInventoryBar(ctx, state, view) {
   panelBox(ctx, INVENTORY_BAR.x, INVENTORY_BAR.y, INVENTORY_BAR.w, INVENTORY_BAR.h);
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 17px Georgia, serif';
   ctx.textAlign = 'left';
-  ctx.fillText('INVENTORY', 34, INVENTORY_BAR.y + 40);
+  ctx.fillText('INVENTORY', 28, INVENTORY_BAR.y + 31);
   for (let i = 0; i < INVENTORY_SLOTS; i++) {
     const rect = inventorySlotRect(i);
     const itemId = state.items[i];
@@ -561,31 +513,20 @@ function drawInventoryBar(ctx, state, view) {
     ctx.fillStyle = selected ? '#8a5a1e' : itemId ? (hot ? '#1d4a56' : TEAL) : 'rgba(11,34,42,0.65)';
     ctx.strokeStyle = selected ? '#ffe9a8' : itemId ? (hot ? '#ffe9a8' : GOLD) : '#33555f';
     ctx.lineWidth = hot || selected ? 3.4 : 2;
-    roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 11);
+    roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 10);
     ctx.fill(); ctx.stroke();
     if (itemId) {
-      drawItemIcon(ctx, itemId, rect.x + 34, rect.y + 25, 42);
-      ctx.fillStyle = INK;
+      drawItemIcon(ctx, itemId, rect.x + 26, rect.y + 18, 34);
+      ctx.fillStyle = selected ? '#ffe9a8' : INK;
       ctx.font = 'bold 17px Georgia, serif';
-      ctx.fillText(itemName(itemId), rect.x + 64, rect.y + 23);
-      ctx.fillStyle = MIST;
-      ctx.font = 'italic 12.5px Georgia, serif';
-      const label = selected ? 'SELECTED — click target' : ITEM_DEFS[itemId].use;
-      ctx.fillStyle = selected ? '#ffe9a8' : MIST;
-      ctx.fillText(label.slice(0, 27), rect.x + 64, rect.y + 41);
+      ctx.fillText(itemName(itemId), rect.x + 50, rect.y + 24);
     } else {
       ctx.fillStyle = '#4d6d75';
       ctx.font = 'italic 15px Georgia, serif';
-      ctx.fillText('— empty —', rect.x + 58, rect.y + 31);
+      ctx.fillText('— empty —', rect.x + 70, rect.y + 24);
     }
   }
-  ctx.fillStyle = MIST;
-  ctx.font = 'italic 14px Georgia, serif';
-  ctx.textAlign = 'right';
-  
-  ctx.textAlign = 'left';
 }
-
 // ---- the vault itself, in room space (rotated as one body) ----
 
 function drawRoomWalls(ctx, state, meta, view) {
@@ -666,20 +607,7 @@ function drawRoomWalls(ctx, state, meta, view) {
   ctx.strokeStyle = '#a63d40'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(62, 54); ctx.lineTo(62 + Math.cos(state.orientation * 1.7) * 17, 54 + Math.sin(state.orientation * 1.7) * 17); ctx.stroke();
   uprightLabel(ctx, view, 62, 96, 'GRAVITY', { size: 10, color: INK, minor: true });
-  // tally scratches: every escape, kept forever
-  ctx.strokeStyle = 'rgba(244,234,213,0.85)';
-  ctx.lineWidth = 2.4;
-  const scratches = Math.min(60, meta.scratches);
-  for (let i = 0; i < scratches; i++) {
-    const gx = 112 + Math.floor(i / 5) * 30;
-    const gy = 208;
-    const sx = gx + (i % 5) * 6;
-    if (i % 5 === 4) { ctx.beginPath(); ctx.moveTo(gx - 2, gy + 16); ctx.lineTo(gx + 26, gy - 2); ctx.stroke(); }
-    else { ctx.beginPath(); ctx.moveTo(sx, gy); ctx.lineTo(sx, gy + 16); ctx.stroke(); }
-  }
-  if (scratches > 0) {
-    uprightLabel(ctx, view, 150, 198, 'your scratches', { size: 11, color: 'rgba(244,234,213,0.9)', pill: false, minor: true });
-  }
+  // (tally scratches retired: staged meta, juri fix 5)
 }
 
 function drawShelfAndCrates(ctx, state, view) {
@@ -812,14 +740,14 @@ function drawSandTank(ctx, state, view) {
   }
   uprightLabel(ctx, view, t.x + t.w / 2, t.y + t.h - 8,
     state.flags.keyCaught ? 'SAND · KEY CAUGHT' : state.sandSide === 0 ? 'SAND · DUMP?' : sandCushioned(state) ? 'SAND · LEAP −1' : 'SAND · LEAP −2',
-    { size: 10.5, color: sandCushioned(state) ? '#9fe8b8' : '#ffb27a' });
+    { size: 14, color: sandCushioned(state) ? '#9fe8b8' : '#ffb27a' });
 }
 
 function drawPorthole(ctx, state, view) {
   const p = FURNITURE.porthole;
   const cx = p.x + p.w / 2;
   const cy = p.y + p.h / 2;
-  const R = 66;
+  const R = 74;
   ctx.fillStyle = '#0a1e33';
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
   for (let i = 0; i < 34; i++) {
@@ -955,7 +883,7 @@ function drawPorthole(ctx, state, view) {
     oil > 0
       ? (state.flags.keyStage === 1 && !state.flags.keyTaken ? `WREN · ${oil} PIPS` : `WREN · ${oil} PIPS — HOLD ON`)
       : 'WREN · DARK — KNOCKING', {
-      size: 13, color: oil > 0 ? '#ffe9a8' : '#e8a0a0', screen: true,
+      size: 16, color: oil > 0 ? '#ffe9a8' : '#e8a0a0', screen: true,
     });
 }
 
@@ -1118,7 +1046,7 @@ function drawDoorAndKeypad(ctx, state, view) {
   const d = FURNITURE.door;
   const cx = d.x + 82;
   const cy = d.y + 118;
-  const R = 74; // whole wheel in frame on every wall, cover included
+  const R = 92; // juri fix 3: door + ladder big enough to own the climax
   if (state.flags.doorOpen) {
     const glow = ctx.createRadialGradient(cx, cy, 10, cx, cy, 210);
     glow.addColorStop(0, 'rgba(255,244,200,0.98)');
@@ -1215,7 +1143,7 @@ function drawDoorAndKeypad(ctx, state, view) {
   }
   uprightLabel(ctx, view, cx, cy + R + 24,
     state.flags.doorOpen ? 'EXIT · OPEN — CLIMB' : state.flags.winchCharged ? 'DOOR · WINCH CHARGED' : 'CEILING DOOR · EXIT',
-    { size: 15, color: state.flags.doorOpen ? '#ffe9a8' : INK });
+    { size: 18, color: state.flags.doorOpen ? '#ffe9a8' : INK });
   // keypad beside the door
   const k = FURNITURE.keypad;
   ctx.fillStyle = TEAL_DARK;
@@ -1223,17 +1151,17 @@ function drawDoorAndKeypad(ctx, state, view) {
   ctx.lineWidth = 2.8;
   roundRect(ctx, k.x, k.y, k.w, k.h, 8); ctx.fill(); ctx.stroke();
   ctx.fillStyle = state.flags.keypadOk ? '#2e7d5b' : '#07181e';
-  ctx.fillRect(k.x + 6, k.y + 7, k.w - 12, 15);
-  ctx.fillStyle = INK; ctx.font = 'bold 10px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText(state.flags.keypadOk ? 'OK' : '····', k.x + k.w / 2, k.y + 19);
+  ctx.fillRect(k.x + 6, k.y + 8, k.w - 12, 20);
+  ctx.fillStyle = INK; ctx.font = 'bold 14px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillText(state.flags.keypadOk ? 'OK' : '····', k.x + k.w / 2, k.y + 23);
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 3; c++) {
       ctx.fillStyle = '#1d4a56';
-      ctx.strokeStyle = BRASS; ctx.lineWidth = 1.4;
-      roundRect(ctx, k.x + 5 + c * 10, k.y + 28 + r * 15, 8, 11, 2.4); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = BRASS; ctx.lineWidth = 1.6;
+      roundRect(ctx, k.x + 6 + c * 12, k.y + 34 + r * 18, 10, 14, 3); ctx.fill(); ctx.stroke();
     }
   }
-  uprightLabel(ctx, view, k.x + k.w / 2, k.y - 12, 'KEYPAD', { size: 10, color: GOLD, minor: true });
+  uprightLabel(ctx, view, k.x + k.w / 2, k.y - 14, 'KEYPAD', { size: 15, color: GOLD });
 }
 
 function drawLooseObject(ctx, item) {
@@ -1336,7 +1264,8 @@ function drawVault(ctx, state, view, meta) {
   ctx.save();
   ctx.translate(ROOM_CENTER.x, ROOM_CENTER.y);
   ctx.rotate(view.angle);
-  ctx.translate(-ROOM.size / 2, -ROOM.size / 2);
+  ctx.scale(ROOM_SCALE, ROOM_SCALE);
+  ctx.translate(-ROOM_UNITS / 2, -ROOM_UNITS / 2);
   drawRoomWalls(ctx, state, meta, view);
   drawShelfAndCrates(ctx, state, view);
   drawSandTank(ctx, state, view);
@@ -1365,23 +1294,23 @@ function drawVault(ctx, state, view, meta) {
     // contrast shaft: dark room, white-gold wedge with hard bright edges
     // and a hot core, so the daylight reads in one still frame
     const shaftGrad = ctx.createLinearGradient(doorScreen.x, doorScreen.y, doorScreen.x, ROOM.y + ROOM.size);
-    shaftGrad.addColorStop(0, 'rgba(255,248,220,0.78)');
-    shaftGrad.addColorStop(0.5, 'rgba(255,230,160,0.42)');
-    shaftGrad.addColorStop(1, 'rgba(255,217,138,0.10)');
+    shaftGrad.addColorStop(0, 'rgba(255,248,220,0.34)');
+    shaftGrad.addColorStop(0.5, 'rgba(255,230,160,0.18)');
+    shaftGrad.addColorStop(1, 'rgba(255,217,138,0.04)');
     ctx.fillStyle = shaftGrad;
     ctx.beginPath();
     ctx.moveTo(doorScreen.x - 58, doorScreen.y + 30);
     ctx.lineTo(doorScreen.x + 82, doorScreen.y + 30);
-    ctx.lineTo(doorScreen.x + 196, ROOM.y + ROOM.size);
-    ctx.lineTo(doorScreen.x - 196, ROOM.y + ROOM.size);
+    ctx.lineTo(doorScreen.x + 150, ROOM.y + ROOM.size);
+    ctx.lineTo(doorScreen.x - 150, ROOM.y + ROOM.size);
     ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(255,244,200,0.85)';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(doorScreen.x - 58, doorScreen.y + 30);
-    ctx.lineTo(doorScreen.x - 196, ROOM.y + ROOM.size);
+    ctx.lineTo(doorScreen.x - 150, ROOM.y + ROOM.size);
     ctx.moveTo(doorScreen.x + 82, doorScreen.y + 30);
-    ctx.lineTo(doorScreen.x + 196, ROOM.y + ROOM.size);
+    ctx.lineTo(doorScreen.x + 150, ROOM.y + ROOM.size);
     ctx.stroke();
     ctx.fillStyle = 'rgba(255,252,235,0.95)';
     for (let i = 0; i < 34; i++) {
@@ -1442,7 +1371,7 @@ function drawVault(ctx, state, view, meta) {
     ctx.save();
     ctx.translate(view.juiceX ?? ROOM.x + 86, view.juiceY ?? ROOM.y + 122);
     ctx.rotate(-0.09);
-    ctx.font = 'bold 30px Georgia, serif';
+    ctx.font = 'bold 40px Georgia, serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 7;
     ctx.strokeStyle = 'rgba(6,18,22,0.92)';
@@ -1609,38 +1538,29 @@ function drawVault(ctx, state, view, meta) {
 }
 
 function drawEscapeOverlay(ctx, state, view, meta) {
-  ctx.fillStyle = 'rgba(6,18,22,0.62)';
-  ctx.fillRect(0, 0, 1280, 720);
-  panelBox(ctx, 390, 190, 500, 340);
+  // Juri fix 3: ESCAPED is a banner over the room, not a modal burying
+  // it — door, ladder and Wren stay in frame under the word.
+  ctx.fillStyle = 'rgba(6,18,22,0.28)';
+  ctx.fillRect(ROOM.x, ROOM.y, ROOM.size, ROOM.size);
+  ctx.fillStyle = 'rgba(7,24,30,0.92)';
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 3;
+  roundRect(ctx, 354, 58, 572, 104, 16); ctx.fill(); ctx.stroke();
   ctx.textAlign = 'center';
   ctx.fillStyle = GOLD;
-  ctx.font = 'bold 52px Georgia, serif';
-  ctx.fillText('ESCAPED!', 640, 268);
+  ctx.font = 'bold 62px Georgia, serif';
+  ctx.fillText('ESCAPED!', 640, 122);
   ctx.fillStyle = INK;
-  ctx.font = '20px Georgia, serif';
-  ctx.fillText('You climb out through the ceiling, toward Wren.', 640, 306);
-  ctx.font = '18px Georgia, serif';
-  ctx.fillStyle = MIST;
-  ctx.fillText(`Run ${state.run} · seed ${state.seed} · ${state.rotations} turns · ${formatClock(elapsedSeconds(state))} · Wren's lamp ${state.wrenOil} pips`, 640, 344);
-  ctx.fillText(`Escapes ${meta.escapes} · scratches on the wall ${meta.scratches}`, 640, 374);
+  ctx.font = 'bold 19px Georgia, serif';
+  ctx.fillText(`${state.rotations} turns · ${formatClock(elapsedSeconds(state))} · Wren's lamp ${state.wrenOil} pips`, 640, 150);
+  ctx.fillStyle = 'rgba(7,24,30,0.88)';
+  ctx.strokeStyle = 'rgba(233,196,106,0.8)'; ctx.lineWidth = 2;
+  roundRect(ctx, 524, 478, 404, 52, 12); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'italic 17px Georgia, serif';
-  ctx.textAlign = 'center'; wrapText(ctx, endingLine(state), 420, 398, 440, 22, 2); ctx.textAlign = 'center';
-  ctx.fillStyle = MIST;
-  ctx.font = 'italic 14.5px Georgia, serif';
-  wrapText(ctx, storyLine(state), 420, 446, 440, 18, 1);
-  const earned = featsFor(state)
-    .map((id) => FEAT_DEFS.find((feat) => feat.id === id)?.label)
-    .filter(Boolean);
-  if (earned.length) {
-    ctx.fillStyle = GOLD;
-    ctx.font = 'bold 14px Georgia, serif';
-    ctx.fillText(`FEATS: ${earned.join(' · ')}`, 640, 472 - 14);
-  }
+  ctx.font = 'italic bold 17px Georgia, serif';
+  ctx.textAlign = 'center'; wrapText(ctx, endingLine(state), 726, 500, 380, 21, 2);
   drawButton(ctx, UI_BUTTONS.nextRun, view, true, null);
   ctx.textAlign = 'left';
 }
-
 export function drawScene(ctx, state, view, meta) {
   drawBackdrop(ctx, view);
   drawTopHud(ctx, state);

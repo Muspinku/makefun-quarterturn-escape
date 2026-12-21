@@ -793,7 +793,7 @@ export function depthObjective(state) {
 // ---- Rail geometry: one source for render + input --------------------
 // Left panel, where the star chart stood once the dial is spent.
 
-export const DEPTH_RAIL = { x: 30, y: 298, w: 270, h: 184 };
+export const DEPTH_RAIL = { x: 24, y: 290, w: 286, h: 192 };
 
 export function depthButtons() {
   const buttons = [];
@@ -803,7 +803,7 @@ export function depthButtons() {
       kind: 'seal',
       key: sealId,
       label: SEAL_DEFS[sealId].short,
-      rect: { x: DEPTH_RAIL.x + 6 + i * 88, y: DEPTH_RAIL.y + 24, w: 82, h: 36 },
+      rect: { x: DEPTH_RAIL.x + 6 + i * 94, y: DEPTH_RAIL.y + 26, w: 88, h: 40 },
     });
   });
   // R9: tools in a 2x2 grid, not a 4-across strip. Each cell is wide
@@ -817,9 +817,9 @@ export function depthButtons() {
       key: toolId,
       label: TOOL_DEFS[toolId].short,
       rect: {
-        x: DEPTH_RAIL.x + 6 + (i % 2) * 133,
-        y: DEPTH_RAIL.y + 64 + Math.floor(i / 2) * 38,
-        w: 127, h: 34,
+        x: DEPTH_RAIL.x + 6 + (i % 2) * 142,
+        y: DEPTH_RAIL.y + 70 + Math.floor(i / 2) * 42,
+        w: 136, h: 38,
       },
     });
   });

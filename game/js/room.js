@@ -4,8 +4,14 @@
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
-export const ROOM = { x: 330, y: 74, size: 552 };
+// Juri-bayangan fix 1: the room is the product, so it owns the frame.
+// 612px of the 1280 width (was 552/43%), HUD and inventory slimmed to
+// pay for it, side panels trimmed. Interior stays 552 room-space units;
+// ROOM_SCALE maps them onto the bigger screen square.
+export const ROOM = { x: 334, y: 48, size: 612 };
 export const ROOM_CENTER = { x: ROOM.x + ROOM.size / 2, y: ROOM.y + ROOM.size / 2 };
+export const ROOM_UNITS = 552;
+export const ROOM_SCALE = ROOM.size / ROOM_UNITS;
 
 // Furniture rectangles in room space (0..552), named for the outline.
 export const FURNITURE = {
@@ -21,7 +27,7 @@ export const FURNITURE = {
   // door wheel pulled in from the wall edge so the whole ring stays in
   // frame on every orientation (cover shot included), keypad clear of it
   door: { x: 356, y: 196, w: 172, h: 236 },
-  keypad: { x: 514, y: 258, w: 30, h: 92 },
+  keypad: { x: 502, y: 250, w: 44, h: 108 },
   crates: { x: 34, y: 250, w: 84, h: 92 },
   rug: { x: 150, y: 500, w: 252, h: 34 },
   // The counterweight scale hangs from the ceiling beam: useless upright,
@@ -100,20 +106,20 @@ export function pointInRect(px, py, rect) {
 
 // Screen point -> room space, undoing the vault's current rotation.
 export function screenToRoom(px, py, angleRad) {
-  const dx = px - ROOM_CENTER.x;
-  const dy = py - ROOM_CENTER.y;
+  const dx = (px - ROOM_CENTER.x) / ROOM_SCALE;
+  const dy = (py - ROOM_CENTER.y) / ROOM_SCALE;
   const cos = Math.cos(-angleRad);
   const sin = Math.sin(-angleRad);
   return {
-    x: dx * cos - dy * sin + ROOM.size / 2,
-    y: dx * sin + dy * cos + ROOM.size / 2,
+    x: dx * cos - dy * sin + ROOM_UNITS / 2,
+    y: dx * sin + dy * cos + ROOM_UNITS / 2,
   };
 }
 
 // Room-space point -> screen, for particles and the fallen key's sparkle.
 export function roomToScreen(rx, ry, angleRad) {
-  const dx = rx - ROOM.size / 2;
-  const dy = ry - ROOM.size / 2;
+  const dx = (rx - ROOM_UNITS / 2) * ROOM_SCALE;
+  const dy = (ry - ROOM_UNITS / 2) * ROOM_SCALE;
   const cos = Math.cos(angleRad);
   const sin = Math.sin(angleRad);
   return {

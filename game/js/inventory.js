@@ -13,12 +13,12 @@ export const ITEM_DEFS = {
 };
 
 export const INVENTORY_SLOTS = 5;
-export const INVENTORY_BAR = { x: 16, y: 638, w: 1248, h: 66, slotW: 204, slotH: 50, gap: 8 };
+export const INVENTORY_BAR = { x: 12, y: 666, w: 1256, h: 48, slotW: 212, slotH: 36, gap: 8 };
 
 export function inventorySlotRect(index) {
   return {
-    x: INVENTORY_BAR.x + 150 + index * (INVENTORY_BAR.slotW + INVENTORY_BAR.gap),
-    y: INVENTORY_BAR.y + 8,
+    x: INVENTORY_BAR.x + 140 + index * (INVENTORY_BAR.slotW + INVENTORY_BAR.gap),
+    y: INVENTORY_BAR.y + 6,
     w: INVENTORY_BAR.slotW,
     h: INVENTORY_BAR.slotH,
   };
