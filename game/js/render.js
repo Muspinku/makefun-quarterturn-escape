@@ -45,9 +45,9 @@ function panelBox(ctx, x, y, w, h) {
 // inside the room frame — so a label can never clip off an edge, hide
 // behind loose objects, or render upside-down. Ever.
 let labelQueue = null;
-function uprightLabel(ctx, view, x, y, text, { size = 14, color = INK, pill = true } = {}) {
+function uprightLabel(ctx, view, x, y, text, { size = 14, color = INK, pill = true, screen = false } = {}) {
   if (labelQueue) {
-    labelQueue.push({ x, y, text, size, color, pill });
+    labelQueue.push({ x, y, text, size, color, pill, screen });
     return;
   }
   ctx.save();
@@ -75,7 +75,7 @@ function flushLabels(ctx, view) {
   // place every label first, clamped inside the room, then push apart
   // any that collide — no label may clip an edge or sit on another
   const placed = queue.map((label) => {
-    const pos = roomToScreen(label.x, label.y, view.angle);
+    const pos = label.screen ? { x: label.x, y: label.y } : roomToScreen(label.x, label.y, view.angle);
     ctx.font = `bold ${label.size}px Georgia, serif`;
     const w = ctx.measureText(label.text).width + 22;
     const h = label.size + 13;
@@ -188,7 +188,7 @@ function drawLeftPanel(ctx, state, meta) {
   const rows = [
     ['1 · SYMBOL DIAL SAFE', f.safeOpen, f.safeOpen ? 'crank handle won' : 'chart order turns it'],
     ['2 · GRAVITY DRAWER', f.drawerOpen && f.tokenTaken, f.tokenTaken ? 'iron token + Wren\'s note' : 'turn to the drawer wall'],
-    ['3 · COUNTERWEIGHT SCALE', f.scaleOpen, f.scaleOpen ? (f.oilRoute === 'pump' ? (f.sandDumped ? 'sand spent, lamp BLAZING' : 'oil pumped back to Wren') : 'oil KEPT — lens+winch charged') : f.sandDumped ? 'sand dumped — pump +3 blazing' : 'sand decision, then route the oil'],
+    ['3 · COUNTERWEIGHT SCALE', f.scaleOpen, f.scaleOpen ? (f.oilRoute === 'pump' ? (f.sandDumped ? 'sand spent, lamp BLAZING' : 'oil pumped back to Wren') : 'oil KEPT — lens+winch charged') : f.sandDumped ? 'sand dumped — flicker paid, pump +4 blazing' : 'sand decision, then route the oil'],
     ['4 · LENS + KEYPAD', f.keypadOk, f.keypadOk ? 'bolt released' : f.lensCharged ? 'charged lens reads any wall' : 'lens reads the code'],
     ['5 · CEILING DOOR', f.doorOpen, f.doorOpen ? 'open — climb out' : f.winchCharged ? 'winch hauls it sideways' : 'brass key, upside-down'],
   ];
@@ -330,7 +330,7 @@ function drawRightPanel(ctx, state, view, meta) {
   const sandLine = state.flags.keyTaken
     ? (state.flags.leapt ? 'You leapt for the key. The oil remembers.' : 'Key in hand — no leap needed.')
     : state.flags.sandDumped
-      ? 'Sand spent: pump +3, leap bare −2, lens grit −1.'
+      ? 'Sand spent: flicker −1 paid, pump +4, leap bare −2, grit −1.'
       : state.flags.keyStage === 1
         ? `Key on ledge: LEAP −${leapOilCost(state)} pip${leapOilCost(state) === 1 ? '' : 's'}${sandCushioned(state) ? ' (sand cushion)' : ' (bare iron)'} · or dump sand`
         : 'Sand: cushion the leap, or dump it for a blazing pump.';
@@ -609,7 +609,7 @@ function drawSandTank(ctx, state, view) {
     ctx.moveTo(t.x + t.w / 2 + 9, t.y + 14); ctx.lineTo(t.x + t.w / 2 - 9, t.y + 30);
     ctx.stroke();
     uprightLabel(ctx, view, t.x + t.w / 2, t.y + t.h - 8,
-      'SAND SPENT · PUMP +3', { size: 10.5, color: '#ffb27a' });
+      'FLICKER PAID · PUMP +4', { size: 10.5, color: '#ffb27a' });
     return;
   }
   // the heap: side follows the last turn's direction, over a sand level
@@ -662,7 +662,7 @@ function drawPorthole(ctx, state, view) {
   ctx.rotate(-view.angle);
   ctx.translate(-cx, -cy);
   if (oil > 0) {
-    const glow = ctx.createRadialGradient(lampX, lampY, 2, lampX, lampY, 24 + oil * 9);
+    const glow = ctx.createRadialGradient(lampX, lampY, 2, lampX, lampY, 34 + oil * 11);
     glow.addColorStop(0, `rgba(255,233,168,${0.4 + oil * 0.07})`);
     glow.addColorStop(1, 'rgba(255,233,168,0)');
     ctx.fillStyle = glow;
@@ -735,17 +735,26 @@ function drawPorthole(ctx, state, view) {
   ctx.fillStyle = oil > 0 ? '#f2d5b8' : '#8fa3ab';
   ctx.beginPath(); ctx.arc(lampX - 8, lampY + 2, 6, 0, Math.PI * 2); ctx.fill();
   // the lamp itself, flame sized by pips
-  ctx.strokeStyle = '#c9973f'; ctx.lineWidth = 3.2;
-  ctx.strokeRect(lampX - 11, lampY - 14, 22, 30);
-  ctx.beginPath(); ctx.moveTo(lampX - 11, lampY - 14); ctx.quadraticCurveTo(lampX, lampY - 26, lampX + 11, lampY - 14); ctx.stroke();
+  ctx.strokeStyle = '#c9973f'; ctx.lineWidth = 3.8;
+  ctx.strokeRect(lampX - 15, lampY - 19, 30, 40);
+  ctx.beginPath(); ctx.moveTo(lampX - 15, lampY - 19); ctx.quadraticCurveTo(lampX, lampY - 34, lampX + 15, lampY - 19); ctx.stroke();
+  ctx.fillStyle = '#7a5a24';
+  ctx.fillRect(lampX - 15, lampY + 21, 30, 5);
   ctx.fillStyle = oil > 0 ? '#ffe9a8' : '#33555f';
-  ctx.beginPath(); ctx.arc(lampX, lampY + 2, oil > 0 ? 6 + oil * 0.9 : 3.4, 0, Math.PI * 2); ctx.fill();
-  if (oil > 0) { // flame teardrop, always pointing at her sky
-    ctx.fillStyle = 'rgba(255,190,110,0.9)';
+  ctx.beginPath(); ctx.arc(lampX, lampY + 3, oil > 0 ? 8 + oil * 1.1 : 4.2, 0, Math.PI * 2); ctx.fill();
+  if (oil > 0) { // flame teardrop, always pointing at her sky — BIG,
+    // because this flame is the score the whole vault is spending
+    ctx.fillStyle = 'rgba(255,190,110,0.95)';
     ctx.beginPath();
-    ctx.moveTo(lampX, lampY - 8 - oil);
-    ctx.quadraticCurveTo(lampX + 6, lampY + 2, lampX, lampY + 7);
-    ctx.quadraticCurveTo(lampX - 6, lampY + 2, lampX, lampY - 8 - oil);
+    ctx.moveTo(lampX, lampY - 12 - oil * 1.4);
+    ctx.quadraticCurveTo(lampX + 9, lampY + 3, lampX, lampY + 10);
+    ctx.quadraticCurveTo(lampX - 9, lampY + 3, lampX, lampY - 12 - oil * 1.4);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,246,214,0.95)';
+    ctx.beginPath();
+    ctx.moveTo(lampX, lampY - 6 - oil);
+    ctx.quadraticCurveTo(lampX + 4.5, lampY + 4, lampX, lampY + 9);
+    ctx.quadraticCurveTo(lampX - 4.5, lampY + 4, lampX, lampY - 6 - oil);
     ctx.fill();
   }
   ctx.restore();
@@ -756,18 +765,21 @@ function drawPorthole(ctx, state, view) {
     const a = (i * Math.PI) / 6 + view.time * 0.00002;
     ctx.beginPath(); ctx.arc(cx + Math.cos(a) * (R + 3), cy + Math.sin(a) * (R + 3), 4, 0, Math.PI * 2); ctx.fill();
   }
-  uprightLabel(ctx, view, cx, cy + R + 20,
+  // her name tag hangs in SCREEN space under the porthole, wherever
+  // gravity has carried it — it can never land across her face again
+  const wrenScreen = roomToScreen(cx, cy, view.angle);
+  uprightLabel(ctx, view, wrenScreen.x, wrenScreen.y + R + 26,
     oil > 0
       ? (state.flags.keyStage === 1 && !state.flags.keyTaken ? `WREN · ${oil} PIPS` : `WREN · ${oil} PIPS — HOLD ON`)
       : 'WREN · DARK — KNOCKING', {
-      size: 13, color: oil > 0 ? '#ffe9a8' : '#e8a0a0',
+      size: 13, color: oil > 0 ? '#ffe9a8' : '#e8a0a0', screen: true,
     });
 }
 
 function drawClueChart(ctx, state, view) {
   const spot = clueSpotPoint(state.config.clueSpot);
-  const w = 104;
-  const h = 76;
+  const w = 92;
+  const h = 66;
   const x = spot.x - w / 2;
   const y = spot.y - h / 2;
   const glow = !state.flags.clueSeen && Math.sin(view.time * 0.004) > 0.25;
@@ -784,16 +796,13 @@ function drawClueChart(ctx, state, view) {
   ctx.font = 'bold 9px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.fillText('THE STARS REMEMBER', spot.x, y + 17);
+  // one calm row of four symbols, nothing else competing for the eye
   state.config.symbolOrder.forEach((symbol, i) => {
-    drawDialSymbol(ctx, symbol, x + 17 + i * 24, y + 42, 24, '#ffe9a8');
-    if (i < 3) {
-      ctx.fillStyle = GOLD; ctx.font = 'bold 13px Georgia, serif';
-      ctx.fillText('›', x + 29 + i * 24, y + 47);
-    }
+    drawDialSymbol(ctx, symbol, x + 15 + i * 21, y + 38, 20, '#ffe9a8');
   });
   ctx.fillStyle = MIST;
   ctx.font = 'italic 10px Georgia, serif';
-  ctx.fillText(state.flags.lensRead ? `lens code ${state.config.keypadCode}` : 'hidden in plain sight', spot.x, y + 68);
+  ctx.fillText(state.flags.lensRead ? `lens code ${state.config.keypadCode}` : 'hidden in plain sight', spot.x, y + 59);
   ctx.textAlign = 'left';
 }
 
@@ -943,14 +952,29 @@ function drawDoorAndKeypad(ctx, state, view) {
   ctx.rotate(-view.angle);
   if (state.flags.doorOpen) {
     const sky = ctx.createLinearGradient(0, -R, 0, R);
-    sky.addColorStop(0, '#bfe6f2');
+    sky.addColorStop(0, '#7ec8e8');
     sky.addColorStop(0.55, '#fff3cf');
     sky.addColorStop(1, '#ffd98a');
     ctx.fillStyle = sky;
     ctx.beginPath(); ctx.arc(14, 0, R - 8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    // sun disc high in the doorway, so the sky reads as sky at a glance
+    const sun = ctx.createRadialGradient(44, -44, 2, 44, -44, 30);
+    sun.addColorStop(0, 'rgba(255,252,230,1)');
+    sun.addColorStop(0.45, 'rgba(255,236,170,0.95)');
+    sun.addColorStop(1, 'rgba(255,236,170,0)');
+    ctx.fillStyle = sun;
+    ctx.beginPath(); ctx.arc(44, -44, 30, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
     for (const [cloudX, cloudY, cloudR] of [[-6, -38, 15], [30, -28, 11], [8, -48, 10]]) {
       ctx.beginPath(); ctx.arc(cloudX + 14, cloudY, cloudR, 0, Math.PI * 2); ctx.fill();
+    }
+    // two birds, tiny dark chevrons — outside is alive and waiting
+    ctx.strokeStyle = 'rgba(30,60,80,0.85)'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+    for (const [bx, by, bs] of [[-24, -52, 7], [-6, -60, 5.5]]) {
+      ctx.beginPath();
+      ctx.moveTo(bx - bs, by); ctx.quadraticCurveTo(bx - bs / 2, by - bs * 0.7, bx, by);
+      ctx.quadraticCurveTo(bx + bs / 2, by - bs * 0.7, bx + bs, by);
+      ctx.stroke();
     }
     // ladder rungs climbing out into the light
     ctx.strokeStyle = '#5c3d24'; ctx.lineWidth = 6; ctx.lineCap = 'round';
@@ -1233,9 +1257,9 @@ function drawVault(ctx, state, view, meta) {
   const juiceWordT = view.juiceFrozen ?? (view.juiceWord ? (view.time - view.juiceAt) / 900 : 1);
   if (view.juiceWord && juiceWordT < 1) {
     ctx.save();
-    ctx.translate(ROOM.x + 104, ROOM.y + 42);
-    ctx.rotate(-0.06);
-    ctx.font = 'bold 32px Georgia, serif';
+    ctx.translate(ROOM.x + 86, ROOM.y + 122);
+    ctx.rotate(-0.09);
+    ctx.font = 'bold 30px Georgia, serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 7;
     ctx.strokeStyle = 'rgba(6,18,22,0.92)';

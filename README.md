@@ -24,8 +24,9 @@ you spent.
    ("At the scale you choose: pump it back to me, or keep it and leap.").
 3. **Counterweight scale — TWO DECISIONS** — turn fully upside-down, where
    the ceiling scale stands on the floor and the brass key falls onto a
-   ledge. First the sand: **DUMP IT** into the counterweight and the pump
-   displaces **+3 pips (blazing)** — but the leap cushion is gone (−2 bare
+   ledge. First the sand: **DUMP IT** into the counterweight — her lamp
+   **flickers −1 pip immediately**, paid on the spot — and the pump then
+   displaces **+4 pips (blazing)**. But the leap cushion is gone (−2 bare
    iron) and grit coats the lens, so a charged lens reading off its wall
    burns 1 pip clear. Or keep the sand heaped. Then weigh the token at
    its tally-mark notch and choose, with no undo: **PUMP TO WREN** or
@@ -43,9 +44,9 @@ you spent.
 | **Dump sand + pump to Wren** | 4 | 6 pips | **blazing** — she laughs in the light |
 | Pump to Wren (safe) | 4 | 5 pips | bright — she never faltered |
 | Keep oil + winch | 3 | 4 pips | dim — she can see your face |
-| Dump sand + keep oil + winch | 3 | 4 pips | dim — grit washes free on the lens wall |
+| Dump sand + keep oil + winch | 3 | 3 pips | thread — flicker paid, grit washes free |
 | Keep oil + **leap for the ledge key** | 2 | 4 or 3 pips | dim / thread — she grabs your sleeve |
-| Dump sand + keep oil + leap | 2 | 2 pips | thread — grit burned, bare iron |
+| Dump sand + keep oil + leap | 2 | 1 pip | thread — flicker, grit and bare iron all paid |
 
 Every turn you save costs her exactly one pip. The leap itself sloshes
 oil: **sand ballast** pours with each turn's direction, so arriving
@@ -53,9 +54,10 @@ upside-down clockwise heaps sand under the ledge (leap −1 pip) while
 counter-clockwise rooms leave bare iron (−2). Half the seeded rooms walk
 their chain each way, so the same leap is cheap in one room and dear in
 its mirror — and turning back around reprices it. Dumping the sand is
-the commitment that changes the maths everywhere: it buys the only
+the commitment that changes the maths everywhere: the flicker is paid
+before you weigh, only pumping earns it back, it buys the only
 blazing ending, kills the cushion, and makes the **winch beat the leap
-in every dumped room** (4 pips against 2), because the winch route
+in every dumped room** (3 pips against 1), because the winch route
 turns to the lens wall where the grit washes free. BFS over the chain
 proves each route's turn count is its minimum: the safe path can never
 beat four turns, and no route softlocks, even at zero pips. Eight feats

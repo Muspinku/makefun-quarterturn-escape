@@ -229,15 +229,15 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   record('leap', state);
 }
 
-// 3d. DUMP+PUMP: sand spent into the counterweight, pump displaces 3.
+// 3d. DUMP+PUMP: flicker −1 paid at the dump, pump displaces 4 gross.
 // 4 turns, 6 pips, blazing — in every room, cushion or bare.
 for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   const { state, c, dir, step } = playOpening(seed, 'dumpPump');
-  step('dump the sand', dumpSand(state).ok && state.flags.sandDumped);
+  step('dump the sand, flicker 5-1=4', dumpSand(state).ok && state.flags.sandDumped && state.wrenOil === 4);
   step('cushion gone after dump', !sandCushioned(state) && leapOilCost(state) === 2);
-  step('pump will displace 3', pumpPips(state) === 3);
+  step('pump will displace 4', pumpPips(state) === 4);
   step('weigh + pump sand and oil', weighToken(state, c.tokenWeight, 'pump').ok);
-  step('pump accounting 7-2+3=8', state.wrenOil === 8);
+  step('pump accounting 7-2-1+4=8', state.wrenOil === 8);
   step('second dump is a no-op, sand stays spent', dumpSand(state).ok && state.flags.sandDumped && state.wrenOil === 8);
   step('turn 3 to lens wall', rotateVault(state, dir).ok);
   step('key fell to floor', state.flags.keyStage === 2);
@@ -248,7 +248,7 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   step('brass key turns overhead', turnBrassKey(state).ok);
   step('escapes', escapeVault(state).ok && state.flags.escaped);
   step('exactly 4 rotations', state.rotations === 4);
-  step('wren oil exact (7-4+3=6)', state.wrenOil === 6);
+  step('wren oil exact (7-4-1+4=6)', state.wrenOil === 6);
   step('blazing ending', endingTier(state) === 'blazing');
   step('feats sandbanker+blazing', featsFor(state).includes('sandbanker') && featsFor(state).includes('blazing'));
   record('dumpPump', state);
@@ -256,7 +256,7 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
 
 // 3e. DUMP+WINCH: keep the oil, turn to the lens wall where porthole
 // light washes the grit free, key falls, winch hauls sideways.
-// 3 turns, 4 pips, dim — beats dump+leap on oil in every room.
+// 3 turns, 3 pips, thread — flicker paid, still beats dump+leap (1).
 for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   const { state, c, dir, step } = playOpening(seed, 'dumpWinch');
   step('dump the sand', dumpSand(state).ok);
@@ -266,29 +266,29 @@ for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   step('turn 3 to lens wall instead', rotateVault(state, dir).ok);
   step('grit washes free on lens wall', !lensGritBurnsHere(state));
   step('key fell free to floor', state.flags.keyStage === 2 && !state.flags.leapt);
-  step('lens reads, no burn', readChartThroughLens(state).ok && !state.flags.lensBurned && state.wrenOil === 4);
+  step('lens reads, no burn', readChartThroughLens(state).ok && !state.flags.lensBurned && state.wrenOil === 3);
   step('key taken', takeBrassKey(state).ok);
   step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
   step('winch door opens sideways', doorCanOpenHere(state) && turnBrassKey(state).ok && state.flags.winchHauled);
   step('escapes sideways', escapeVault(state).ok && state.flags.escaped);
   step('exactly 3 rotations', state.rotations === 3);
-  step('wren oil exact (7-3=4)', state.wrenOil === 4);
-  step('dim ending', endingTier(state) === 'dim');
+  step('wren oil exact (7-3-1=3)', state.wrenOil === 3);
+  step('thread ending', endingTier(state) === 'thread');
   step('feats sandbanker+winchwright', featsFor(state).includes('sandbanker') && featsFor(state).includes('winchwright'));
   record('dumpWinch', state);
 }
 
 // 3f. DUMP+LEAP: keep the oil, burn 1 pip of grit off the lens, leap
-// bare −2. 2 turns, 2 pips, thread — the price of spending the sand
+// bare −2. 2 turns, 1 pip, thread — flicker, grit and iron all paid
 // and still wanting speed. Solvable everywhere, never softlocked.
 for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   const { state, c, step } = playOpening(seed, 'dumpLeap');
   step('dump the sand', dumpSand(state).ok);
   step('weigh + keep oil', weighToken(state, c.tokenWeight, 'keep').ok);
-  step('charged lens burns grit, 5-1=4', readChartThroughLens(state).ok
-    && state.flags.lensBurned && state.wrenOil === 4);
-  step('leap bare, 4-2=2', leapForKey(state).ok && state.flags.leapt
-    && !state.flags.leapCushioned && state.wrenOil === 2);
+  step('charged lens burns grit, 4-1=3', readChartThroughLens(state).ok
+    && state.flags.lensBurned && state.wrenOil === 3);
+  step('leap bare, 3-2=1', leapForKey(state).ok && state.flags.leapt
+    && !state.flags.leapCushioned && state.wrenOil === 1);
   step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
   step('door opens overhead', turnBrassKey(state).ok);
   step('escapes', escapeVault(state).ok && state.flags.escaped);
@@ -319,18 +319,18 @@ check('dumpPump rotations all 4, oil all 6 blazing',
   JSON.stringify(routeStats.dumpPump.rotations) === '{"4":55296}'
   && JSON.stringify(routeStats.dumpPump.oil) === '{"6":55296}'
   && JSON.stringify(routeStats.dumpPump.tiers) === '{"blazing":55296}');
-check('dumpWinch rotations all 3, oil all 4 dim',
+check('dumpWinch rotations all 3, oil all 3 thread',
   JSON.stringify(routeStats.dumpWinch.rotations) === '{"3":55296}'
-  && JSON.stringify(routeStats.dumpWinch.oil) === '{"4":55296}'
-  && JSON.stringify(routeStats.dumpWinch.tiers) === '{"dim":55296}');
-check('dumpLeap rotations all 2, oil all 2 thread',
+  && JSON.stringify(routeStats.dumpWinch.oil) === '{"3":55296}'
+  && JSON.stringify(routeStats.dumpWinch.tiers) === '{"thread":55296}');
+check('dumpLeap rotations all 2, oil all 1 thread',
   JSON.stringify(routeStats.dumpLeap.rotations) === '{"2":55296}'
-  && JSON.stringify(routeStats.dumpLeap.oil) === '{"2":55296}'
+  && JSON.stringify(routeStats.dumpLeap.oil) === '{"1":55296}'
   && JSON.stringify(routeStats.dumpLeap.tiers) === '{"thread":55296}');
 // the second decision in one line: dumping buys +1 blazing pip on the
 // pump, and makes the winch (4 pips) beat the leap (2) in every room
 check('dump trade-off exact: winch beats leap everywhere dumped',
-  routeStats.dumpPump.oil[6] && routeStats.dumpWinch.oil[4] && routeStats.dumpLeap.oil[2]);
+  routeStats.dumpPump.oil[6] && routeStats.dumpWinch.oil[3] && routeStats.dumpLeap.oil[1]);
 // ending distribution across all six honest routes is richer than R2:
 // blazing + bright + dim + thread all reached by good play
 check('ending tiers blazing/bright/dim/thread all from good play',

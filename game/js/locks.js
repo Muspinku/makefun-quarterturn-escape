@@ -36,7 +36,8 @@ export function scaleNotchButtons() {
   }));
 }
 
-// Decision one: spend the sand into the counterweight (pump +3 blazing,
+// Decision one: spend the sand into the counterweight (flicker −1 now,
+// pump +4 blazing,
 // leap cushion gone, grit on the lens) or keep it heaped under the ledge.
 export function scaleSandButton() {
   return {
@@ -316,8 +317,8 @@ export function drawScalePanel(ctx, state, view) {
   ctx.font = 'bold 15.5px Georgia, serif';
   ctx.fillText(
     dumped
-      ? '✓ SAND DUMPED — pump +3 blazing · leap −2 · grit burns −1'
-      : 'DUMP THE SAND?  pump +3 BLAZING · cushion gone · grit −1',
+      ? '✓ SAND DUMPED — flicker paid · pump +4 blazing · leap −2'
+      : 'DUMP THE SAND?  flicker −1 now · pump +4 BLAZING',
     cx, sandBtn.rect.y + 27,
   );
   // notch buttons: arm first
@@ -337,7 +338,7 @@ export function drawScalePanel(ctx, state, view) {
   const routes = [
     {
       btn: scaleRouteButtons()[0],
-      title: dumped ? 'PUMP TO WREN  +3 PIPS' : 'PUMP TO WREN  +2 PIPS',
+      title: dumped ? 'PUMP TO WREN  +4 PIPS' : 'PUMP TO WREN  +2 PIPS',
       lines: dumped
         ? ['Sand rides the pump down.', 'Her lamp goes BLAZING.', 'Blazing escape · 4 turns']
         : ['Her lamp flares. Lens reads', 'on its wall, door overhead.', 'Bright escape · 4 turns'],
@@ -346,7 +347,7 @@ export function drawScalePanel(ctx, state, view) {
     {
       btn: scaleRouteButtons()[1], title: 'KEEP THE OIL  +0',
       lines: dumped
-        ? ['Lens + winch charged, grit', 'on the glass. Winch route:', '3 turns, dim — leap is bare']
+        ? ['Lens + winch charged, grit', 'on the glass. Flicker paid:', '3 turns, thread — leap is bare']
         : ['Lens + winch charged. Leap', 'for the key, out in 2 turns.', 'Her lamp pays for your speed'],
       fill: '#6d3a1e', hotFill: '#8a4a24',
     },

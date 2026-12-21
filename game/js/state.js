@@ -12,8 +12,9 @@
 // saved. Sand ballast sloshes with each turn's direction and decides
 // whether the leap lands on a cushion or bare iron. A second, earlier
 // decision spends that sand itself: DUMP it into the scale counterweight
-// before weighing and the pump displaces three pips instead of two (a
-// blazing escape) — but the cushion is gone (leap always bare, −2) and
+// before weighing: her lamp flickers −1 pip on the spot, then the pump
+// displaces four pips instead of two (a blazing escape) — but the
+// cushion is gone (leap always bare, −2) and
 // grit coats the lens, so a charged lens reading off its wall must burn
 // one pip to clear. Dumping commits you away from the leap and makes
 // the winch the better kept-oil route in every room, cushion or not.
@@ -32,7 +33,12 @@ export const LEAP_OIL_COST_BARE = 2;
 // Dumping the sand ballast into the counterweight before weighing makes
 // the pump displace one extra pip; the grit it throws on the lens costs
 // one pip to burn clear when the charged lens reads off the lens wall.
-export const SAND_DUMP_PUMP_BONUS = 1;
+export const SAND_DUMP_PUMP_BONUS = 2;
+// The direct price, paid the second you dump: the sand chute shakes the
+// shared reservoir and Wren's lamp flickers one pip down immediately.
+// Only the pump route earns it back (with interest); winch and leap
+// routes that dumped simply end one pip darker. No free commitment.
+export const SAND_DUMP_FLICKER_PIPS = 1;
 export const LENS_GRIT_BURN_PIPS = 1;
 
 export function createGameState(seed, runNumber = 1, memory = null) {
@@ -121,7 +127,8 @@ export function leapOilCost(state) {
 }
 
 // What the scale pump will displace if you choose it now: two pips, or
-// three when the dumped sand rides the counterweight down with it.
+// four when the dumped sand rides the counterweight down with it —
+// gross, before the −1 flicker already paid at the dump.
 export function pumpPips(state) {
   return SCALE_PUMP_PIPS + (state.flags.sandDumped ? SAND_DUMP_PUMP_BONUS : 0);
 }
@@ -141,7 +148,7 @@ export function routeLabel(state) {
   const f = state.flags;
   if (!f.scaleOpen) {
     return f.sandDumped
-      ? 'SAND DUMPED · pump +3 blazing, leap bare −2'
+      ? 'SAND DUMPED · flicker −1 paid, pump +4 blazing, leap bare −2'
       : 'undecided — sand first, then the scale';
   }
   if (f.oilRoute === 'pump') {
@@ -270,7 +277,7 @@ export function objectiveFor(state) {
   if (!f.crankInstalled) return 'Objective: select the crank, then click the great ring to fit it.';
   if (!f.drawerOpen) return `Objective: ROTATE to the drawer wall (${turnInstruction(state, c.drawerAt)}) — gravity opens it.`;
   if (!f.tokenTaken) return 'Objective: take the iron token and Wren\'s note from the drawer.';
-  if (!f.scaleOpen) return `Objective: UPSIDE-DOWN (${turnInstruction(state, c.scaleAt)}) — decide the SAND (dump: pump +3, leap bare), then weigh + ROUTE the oil.`;
+  if (!f.scaleOpen) return `Objective: UPSIDE-DOWN (${turnInstruction(state, c.scaleAt)}) — decide the SAND (dump: flicker −1 now, pump +4, leap bare), then weigh + ROUTE the oil.`;
   if (!f.lensRead && f.lensCharged) {
     if (lensGritBurnsHere(state)) {
       return 'Objective: grit coats the charged lens — read here and BURN 1 pip clear, or turn to the lens wall where porthole light washes it free (winch route).';

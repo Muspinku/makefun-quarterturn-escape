@@ -18,6 +18,7 @@
 import {
   addItem, hasItem, atOrientation, turnInstruction, leapOilCost,
   sandCushioned, pumpPips, lensGritBurnsHere, LENS_GRIT_BURN_PIPS,
+  SAND_DUMP_FLICKER_PIPS,
   WREN_OIL_MAX,
 } from './state.js';
 import { SYMBOL_NAMES } from './seed.js';
@@ -119,18 +120,22 @@ export function takeDrawerLoot(state) {
 
 // The second decision: spend the sand itself. Dump the ballast into the
 // scale counterweight before weighing and it rides the pump down —
-// three pips displaced instead of two, a blazing ending. The price is
-// written on the tank: no cushion under the ledge (leap −2 bare), and
-// grit thrown over the lens cage (charged lens burns 1 pip to read off
-// its wall; the winch route turns there anyway and pays nothing).
-// Irreversible, and the valve seals once the token is weighed.
+// four pips displaced instead of two, a blazing ending. But the price
+// starts immediately: the chute shakes the shared reservoir and Wren's
+// lamp flickers one pip down on the spot, before you have weighed
+// anything. Then the written prices: no cushion under the ledge (leap
+// −2 bare), and grit over the lens cage (charged lens burns 1 pip to
+// read off its wall; the winch turns there anyway). Only pumping earns
+// the flicker back. Irreversible; the valve seals once you weigh.
 export function dumpSand(state) {
   const f = state.flags;
   if (f.sandDumped) return succeed(state, 'The sand is already spent into the counterweight. The tank is empty, the ledge bare.');
   if (f.scaleOpen) return fail(state, 'The sand valve sealed when you weighed the token. That decision is behind you.');
   if (!f.tokenTaken) return fail(state, 'The sand valve is chained. Take the token and Wren\'s note from the drawer first — decide informed.');
   f.sandDumped = true;
-  return succeed(state, 'HISS. The sand pours into the counterweight. If you pump, three pips ride back to Wren — blazing. But the ledge is bare iron now (leap −2) and grit coats the lens. No undo.');
+  const flicker = Math.min(state.wrenOil, SAND_DUMP_FLICKER_PIPS);
+  state.wrenOil -= flicker;
+  return succeed(state, `HISS. The sand pours into the counterweight and the whole vault shudders — outside, Wren's lamp flickers −${flicker} pip, paid now. Pump and four pips ride back to her, blazing. Keep the oil instead and that flicker is gone for good: the ledge is bare iron (leap −2) and grit coats the lens. No undo.`);
 }
 
 // Lock 3 — the counterweight scale, and the decision the whole vault
@@ -303,7 +308,7 @@ export function hintFor(state) {
   if (!f.crankInstalled) return 'Hint: select the crank handle, then click the great ring to fit it.';
   if (!f.drawerOpen) return `Hint: ${turnInstruction(state, c.drawerAt)} — the drawer wall must become the floor. Each turn dims Wren's lamp by one pip.`;
   if (!f.tokenTaken) return 'Hint: click the sprung drawer for the iron token and Wren\'s note.';
-  if (!f.scaleOpen) return `Hint: ${turnInstruction(state, c.scaleAt)} until upside-down, click the scale, set notch ${c.tokenWeight}. Two decisions: DUMP the sand first (pump +3 blazing, leap bare −2, lens grit) or keep its cushion — then pump the oil to Wren (4 turns) or keep it (lens+winch, leap in 2).`;
+  if (!f.scaleOpen) return `Hint: ${turnInstruction(state, c.scaleAt)} until upside-down, click the scale, set notch ${c.tokenWeight}. Two decisions: DUMP the sand first (flicker −1 now, pump +4 blazing, leap bare −2, lens grit) or keep its cushion — then pump the oil to Wren (4 turns) or keep it (lens+winch, leap in 2).`;
   if (!f.lensRead && lensGritBurnsHere(state)) return 'Hint: grit coats your charged lens. Read here and burn 1 pip, or turn to the lens wall — porthole light washes it free and the key falls there. That is the winch route.';
   if (!f.lensRead && f.lensCharged) return `Hint: your lens is charged — select it and click the chart right here. Then leap for the ledge key (−${leapOilCost(state)} pips${sandCushioned(state) ? ', sand cushion' : ', bare iron'}) or turn to the lens wall.`;
   if (!f.lensRead) return `Hint: ${turnInstruction(state, c.lensAt)} to the lens wall, select the brass lens, click the star chart. The key falls its second fall there.`;

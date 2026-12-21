@@ -182,7 +182,7 @@ function stageShot(shot) {
   } else if (shot === '4') {
     // THE KEPT-OIL ENDING: winch hauls the door open sideways on the
     // lens wall, daylight shaft pouring down the centre of the room,
-    // three turns spent and Wren's lamp at four pips.
+    // three turns spent, flicker paid, Wren's lamp at three pips.
     f.clueSeen = true; f.safeOpen = true; f.crankInstalled = true;
     f.drawerOpen = true; f.tokenTaken = true; f.noteTaken = true;
     f.scaleOpen = true; f.oilRoute = 'keep'; f.sandDumped = true;
@@ -190,11 +190,11 @@ function stageShot(shot) {
     f.keyStage = 2; f.keyTaken = true; f.keypadOk = true; f.doorOpen = true; f.winchHauled = true;
     addItem(state, 'crank-handle'); addItem(state, 'iron-token'); addItem(state, 'wren-note');
     addItem(state, 'brass-lens'); addItem(state, 'brass-key');
-    state.orientation = 3; state.rotations = 3; state.wrenOil = 4;
+    state.orientation = 3; state.rotations = 3; state.wrenOil = 3;
     state.sandSide = 1; state.lastTurnDir = 1;
     view.angle = 3 * Math.PI / 2; view.angleFrom = view.angle; view.angleTo = view.angle;
     view.chestSlide = 1;
-    state.message = 'Sand spent, oil kept: the winch hauls the door open sideways. Three turns — Wren\'s lamp is low, but she sees your face.';
+    state.message = 'Sand spent, oil kept: the winch hauls the door open sideways. Three turns and a flicker paid — Wren\'s lamp is low, but she sees your face.';
   }
   statusEl.textContent = state.message;
 }
@@ -453,15 +453,15 @@ function onAction(id) {
   }
   if (id === 'sand') {
     if (f.sandDumped) {
-      say('The tank is empty — its sand rides the counterweight. Pump would displace 3 pips; the ledge is bare and grit coats the lens.');
+      say('The tank is empty — its sand rides the counterweight. Pump would displace 4 pips; the ledge is bare and grit coats the lens.');
     } else if (f.tokenTaken && !f.scaleOpen && atOrientation(state, state.config.scaleAt)) {
       // at the scale wall the tank is a decision, not an inspection
       view.panel = 'scale';
       view.scaleNotch = null;
-      say('The sand valve. Dump it into the counterweight (pump +3 blazing, leap bare, lens grit) — or keep its cushion and route the oil.');
+      say('The sand valve. Dump it into the counterweight (flicker −1 now, pump +4 blazing, leap bare, lens grit) — or keep its cushion and route the oil.');
     } else {
       say(state.sandSide === 0
-        ? 'Sand ballast, settled. Every turn pours it to the trailing side — heaped under the ledge it cushions a leap (−1). Or dump it at the scale: pump +3 blazing, cushion gone.'
+        ? 'Sand ballast, settled. Every turn pours it to the trailing side — heaped under the ledge it cushions a leap (−1). Or dump it at the scale: flicker −1 now, pump +4 blazing, cushion gone.'
         : sandCushioned(state)
           ? `Sand heaped under the key ledge: a leap now costs only −${leapOilCost(state)} pip. Or dump it at the scale for a blazing pump — cushion gone, grit on the lens.`
           : `Sand poured away from the ledge: bare iron below, a leap costs −${leapOilCost(state)} pips. Dumping it at the scale would still buy a blazing pump.`);

@@ -33,8 +33,8 @@ export function pickAt(state, view, px, py) {
       return {
         id: 'sand-dump',
         label: state.flags.sandDumped
-          ? 'Sand already spent — pump +3, ledge bare, lens grit'
-          : 'Dump the sand: pump +3 blazing, leap cushion gone, lens grit burns −1',
+          ? 'Sand already spent — flicker paid, pump +4, ledge bare, lens grit'
+          : 'Dump the sand: flicker −1 now, pump +4 blazing, cushion gone, grit −1',
       };
     }
     for (const btn of scaleNotchButtons()) {
@@ -45,7 +45,7 @@ export function pickAt(state, view, px, py) {
         return {
           id: btn.id,
           label: btn.route === 'pump'
-            ? (state.flags.sandDumped ? 'Pump sand + oil to Wren (+3 pips) — blazing, 4 turns' : 'Pump the oil to Wren (+2 pips) — bright, 4 turns')
+            ? (state.flags.sandDumped ? 'Pump sand + oil to Wren (+4 pips) — blazing, 4 turns' : 'Pump the oil to Wren (+2 pips) — bright, 4 turns')
             : (state.flags.sandDumped ? 'Keep the oil — winch route, 3 turns dim (leap is bare)' : 'Keep the oil — lens + winch charged, leap in 2 turns'),
         };
       }
