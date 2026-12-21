@@ -11,7 +11,7 @@ import {
   featsFor, FEAT_DEFS, pumpPips,
 } from './state.js';
 import { SYMBOL_NAMES, SEEDED_ROOM_COUNT } from './seed.js';
-import { DEPTH_RAIL, depthButtons, depthFlags, legacyDef, sealLocked, forecastLine, depthFeatsFor, DEPTH_FEAT_DEFS, knockAvailable } from './depth.js';
+import { DEPTH_RAIL, depthButtons, depthFlags, legacyDef, sealLocked, forecastLineFromNow, depthFeatsFor, DEPTH_FEAT_DEFS, knockAvailable } from './depth.js';
 
 export const UI_BUTTONS = {
   rotateLeft: { id: 'rotate-left', rect: { x: 918, y: 150, w: 158, h: 64 }, label: '◀ ROTATE' },
@@ -198,6 +198,68 @@ function drawTopHud(ctx, state) {
 // stood once the dial is spent. Every button shows its price; chosen
 // commitments burn gold, refused options stay visible as lost, and
 // the forecast line re-prices the three route families live.
+// R9: tools sit in a 2x2 grid with a drawn icon each (flame, boot,
+// prism, net) and 16px labels — at thumbnail size the four priced
+// choices read as distinct shapes and words, not texture. The
+// forecast is priced from the current state, extra turns included.
+
+// One bold glyph per tool, drawn at rail scale: shape + colour carry
+// the choice when the label is too small to read.
+function drawToolIcon(ctx, toolId, cx, cy, lost) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.globalAlpha = lost ? 0.45 : 1;
+  ctx.lineWidth = 2.2;
+  if (toolId === 'ember-flask') {
+    // flame over a flask neck
+    ctx.fillStyle = '#ff9a3c';
+    ctx.beginPath();
+    ctx.moveTo(0, -13);
+    ctx.quadraticCurveTo(8, -4, 6, 3);
+    ctx.quadraticCurveTo(4, 9, 0, 9);
+    ctx.quadraticCurveTo(-4, 9, -6, 3);
+    ctx.quadraticCurveTo(-8, -4, 0, -13);
+    ctx.fill();
+    ctx.fillStyle = '#ffe9a8';
+    ctx.beginPath(); ctx.ellipse(0, 3, 2.6, 4.4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffb27a';
+    ctx.beginPath(); ctx.moveTo(-6, 12); ctx.lineTo(6, 12); ctx.stroke();
+  } else if (toolId === 'iron-shod') {
+    // boot: shin, foot, studded sole
+    ctx.fillStyle = '#9fc6d8';
+    ctx.beginPath();
+    ctx.moveTo(-7, -12); ctx.lineTo(2, -12); ctx.lineTo(2, 2);
+    ctx.lineTo(11, 6); ctx.lineTo(11, 10); ctx.lineTo(-7, 10);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e9c46a';
+    for (const sx of [-5, 0, 5, 9]) { ctx.beginPath(); ctx.arc(sx, 12.5, 1.7, 0, Math.PI * 2); ctx.fill(); }
+  } else if (toolId === 'glass-prism') {
+    // prism triangle splitting one beam into two
+    ctx.fillStyle = 'rgba(178,132,255,0.85)';
+    ctx.beginPath();
+    ctx.moveTo(0, -12); ctx.lineTo(10, 9); ctx.lineTo(-10, 9);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#f4ead5';
+    ctx.beginPath(); ctx.moveTo(-13, -3); ctx.lineTo(-4, 1); ctx.stroke();
+    ctx.strokeStyle = '#7ee0d2';
+    ctx.beginPath(); ctx.moveTo(5, 3); ctx.lineTo(13, 0); ctx.stroke();
+    ctx.strokeStyle = '#ffb27a';
+    ctx.beginPath(); ctx.moveTo(6, 6); ctx.lineTo(13, 9); ctx.stroke();
+  } else {
+    // key net: diamond mesh in a hoop
+    ctx.strokeStyle = '#8fe3a8';
+    ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.4;
+    for (const off of [-6, 0, 6]) {
+      ctx.beginPath(); ctx.moveTo(off - 5, -8); ctx.lineTo(off + 5, 8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(off + 5, -8); ctx.lineTo(off - 5, 8); ctx.stroke();
+    }
+    ctx.fillStyle = '#e9c46a';
+    ctx.beginPath(); ctx.arc(0, 0, 2.6, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
 function drawDepthRail(ctx, state, meta) {
   const d = depthFlags(state);
   const legacy = legacyDef(state);
@@ -207,12 +269,11 @@ function drawDepthRail(ctx, state, meta) {
   ctx.textAlign = 'left';
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 15px Georgia, serif';
-  ctx.fillText('SEALS · ONE OF 4', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + 21);
+  ctx.fillText('SEALS · ONE OF 4', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + 18);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#ffb27a';
-  ctx.font = 'bold 12px Georgia, serif';
-  ctx.fillText(legacy.name, DEPTH_RAIL.x + DEPTH_RAIL.w - 8, DEPTH_RAIL.y + 21);
-  ctx.textAlign = 'center';
+  ctx.font = 'bold 12.5px Georgia, serif';
+  ctx.fillText(legacy.name, DEPTH_RAIL.x + DEPTH_RAIL.w - 8, DEPTH_RAIL.y + 18);
   const sealSub = { iron: 'soft leap', glass: 'pump +2', bare: 'old prices' };
   const toolSub = { 'ember-flask': '+2 pips', 'iron-shod': 'free leap', 'glass-prism': 'flare +2', 'key-net': 'catch −1' };
   for (const btn of depthButtons()) {
@@ -222,32 +283,45 @@ function drawDepthRail(ctx, state, meta) {
     const lost = isSeal ? Boolean(d.seal && !chosen) : Boolean(d.tool && !chosen);
     const spent = !isSeal && chosen && d.toolUsed;
     ctx.fillStyle = chosen ? '#7a5210' : locked ? '#4a1f1f' : lost ? 'rgba(20,40,48,0.65)' : TEAL_DARK;
-    ctx.strokeStyle = chosen ? '#ffe9a8' : locked ? '#e07a5f' : lost ? '#3d5a63' : BRASS;
+    ctx.strokeStyle = chosen ? '#ffe9a8' : locked ? '#e07a5f' : lost ? '#54707a' : BRASS;
     ctx.lineWidth = chosen ? 2.5 : 1.5;
     roundRect(ctx, btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h, 8); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = chosen ? '#ffe9a8' : locked ? '#ffb4a2' : lost ? '#7d969d' : INK;
-    ctx.font = `bold ${isSeal ? 15 : 12.5}px Georgia, serif`;
-    ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + 17);
-    ctx.font = `italic ${isSeal ? 12 : 11.5}px Georgia, serif`;
-    ctx.fillStyle = chosen ? '#f4ead5' : MIST;
     const sub = locked ? 'LOCKED'
       : spent ? (d.toolArmed ? 'ARMED' : 'SPENT')
       : chosen && !isSeal ? 'use it ▸'
       : isSeal ? sealSub[btn.key] : toolSub[btn.key];
-    ctx.fillText(sub, btn.rect.x + btn.rect.w / 2, btn.rect.y + 32);
+    if (isSeal) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = chosen ? '#ffe9a8' : locked ? '#ffb4a2' : lost ? '#a8c2c9' : INK;
+      ctx.font = 'bold 16px Georgia, serif';
+      ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + 16);
+      ctx.font = 'italic 12.5px Georgia, serif';
+      ctx.fillStyle = chosen ? '#f4ead5' : MIST;
+      ctx.fillText(sub, btn.rect.x + btn.rect.w / 2, btn.rect.y + 30);
+    } else {
+      drawToolIcon(ctx, btn.key, btn.rect.x + 19, btn.rect.y + btn.rect.h / 2, lost);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = chosen ? '#ffe9a8' : lost ? '#a8c2c9' : INK;
+      ctx.font = 'bold 16px Georgia, serif';
+      ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + 38, btn.rect.y + 16);
+      ctx.font = 'italic 13px Georgia, serif';
+      ctx.fillStyle = chosen ? '#f4ead5' : MIST;
+      ctx.fillText(sub, btn.rect.x + 38, btn.rect.y + 30);
+    }
   }
   ctx.textAlign = 'left';
-  const heap = !state.flags.sandDumped && state.sandSide > 0;
-  // Forecast gets its own big line (R5 micro-text lesson): numbers first,
-  // readable at thumbnail size; lock order of this theme under it.
+  // Forecast gets its own big line (R5 micro-text lesson): numbers
+  // first, readable at thumbnail size; lock order of this theme
+  // under it. R9: priced from the state as it stands — extra turns
+  // already dimmed her, and foreclosed routes stop advertising.
   ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'bold 14.5px Georgia, serif';
+  ctx.font = 'bold 15px Georgia, serif';
   const line = state.flags.lensRead
     ? `CODE ${state.config.keypadCode} — keypad, then the door`
     : (d.seal || d.tool)
-      ? forecastLine(state, heap, state.startOil || 7, 8)
+      ? forecastLineFromNow(state, 8)
       : 'seal + tool re-price every route';
-  let fSize = 14.5;
+  let fSize = 15;
   while (ctx.measureText(line).width > DEPTH_RAIL.w - 14 && fSize > 12) {
     fSize -= 0.5;
     ctx.font = `bold ${fSize}px Georgia, serif`;
@@ -275,46 +349,46 @@ function drawLeftPanel(ctx, state, meta) {
     ['5 · CEILING DOOR', f.doorOpen, f.doorOpen ? 'open — climb out' : f.winchCharged ? 'winch hauls it sideways' : 'brass key, upside-down'],
   ];
   rows.forEach(([title, done, note], i) => {
-    const y = 120 + i * 40;
+    const y = 116 + i * 36;
     ctx.fillStyle = done ? '#1d5c43' : TEAL_DARK;
     ctx.strokeStyle = done ? '#9fe8b8' : BRASS;
     ctx.lineWidth = 2;
-    roundRect(ctx, 32, y, 266, 34, 10); ctx.fill(); ctx.stroke();
+    roundRect(ctx, 32, y, 266, 32, 10); ctx.fill(); ctx.stroke();
     ctx.fillStyle = done ? '#9fe8b8' : GOLD;
     ctx.font = 'bold 22px Georgia, serif';
-    ctx.fillText(done ? '✓' : '○', 44, y + 25);
+    ctx.fillText(done ? '✓' : '○', 44, y + 24);
     ctx.fillStyle = INK;
     ctx.font = 'bold 15px Georgia, serif';
-    ctx.fillText(title, 74, y + 15);
+    ctx.fillText(title, 74, y + 14);
     ctx.fillStyle = MIST;
     ctx.font = 'italic 13.5px Georgia, serif';
-    ctx.fillText(note, 74, y + 30);
+    ctx.fillText(note, 74, y + 28);
   });
   if (f.tokenTaken) drawDepthRail(ctx, state, meta);
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 17px Georgia, serif';
-  if (!f.tokenTaken) ctx.fillText('STAR CHART', 36, 374);
+  if (!f.tokenTaken) ctx.fillText('STAR CHART', 36, 330);
   if (f.clueSeen && !f.tokenTaken) {
     state.config.symbolOrder.forEach((symbol, i) => {
       const x = 52 + i * 62;
       ctx.fillStyle = TEAL_DARK;
       ctx.strokeStyle = BRASS; ctx.lineWidth = 2;
-      roundRect(ctx, x - 24, 384, 50, 50, 9); ctx.fill(); ctx.stroke();
-      drawDialSymbol(ctx, symbol, x + 1, 404, 32, GOLD);
+      roundRect(ctx, x - 24, 340, 50, 50, 9); ctx.fill(); ctx.stroke();
+      drawDialSymbol(ctx, symbol, x + 1, 360, 32, GOLD);
       ctx.fillStyle = INK; ctx.font = 'bold 11px Georgia, serif'; ctx.textAlign = 'center';
-      ctx.fillText(SYMBOL_NAMES[symbol], x + 1, 430);
+      ctx.fillText(SYMBOL_NAMES[symbol], x + 1, 386);
       ctx.textAlign = 'left';
-      if (i < 3) { ctx.fillStyle = GOLD; ctx.font = 'bold 18px Georgia, serif'; ctx.fillText('›', x + 30, 412); }
+      if (i < 3) { ctx.fillStyle = GOLD; ctx.font = 'bold 18px Georgia, serif'; ctx.fillText('›', x + 30, 368); }
     });
   } else if (!f.tokenTaken) {
     ctx.fillStyle = MIST;
     ctx.font = 'italic 15.5px Georgia, serif';
-    wrapText(ctx, 'A framed chart hides in plain sight somewhere on these walls. Click it.', 36, 398, 258, 21, 3);
+    wrapText(ctx, 'A framed chart hides in plain sight somewhere on these walls. Click it.', 36, 356, 258, 21, 3);
   }
   if (f.lensRead && !f.tokenTaken) {
     ctx.fillStyle = '#ffe9a8';
     ctx.font = 'bold 15px Georgia, serif';
-    ctx.fillText(`lens-read code: ${state.config.keypadCode}`, 36, 452);
+    ctx.fillText(`lens-read code: ${state.config.keypadCode}`, 36, 420);
   }
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 17px Georgia, serif';

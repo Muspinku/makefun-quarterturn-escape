@@ -316,7 +316,7 @@ export function chooseTool(state, toolId) {
   const def = TOOL_DEFS[toolId];
   return {
     ok: true,
-    message: `${def.name} taken — ${def.promise}, but ${def.price}. The other three tools stay in the dark.`,
+    message: `${def.name} taken — ${def.promise}, but ${def.price}. The other three of the four tools stay in the dark.`,
   };
 }
 
@@ -325,7 +325,7 @@ export function chooseTool(state, toolId) {
 export function useTool(state, oilMax) {
   const f = state.flags;
   const d = depthFlags(state);
-  if (!d.tool) return { ok: false, message: 'No tool carried. The drawer offered three; you took none yet.' };
+  if (!d.tool) return { ok: false, message: 'No tool carried. The drawer offered four; you took none yet.' };
   if (d.toolUsed) return { ok: false, message: `The ${TOOL_DEFS[d.tool].name} is spent.` };
   if (f.escaped) return { ok: false, message: 'You are already out. Wren is holding the lamp herself now.' };
   const def = TOOL_DEFS[d.tool];
@@ -600,6 +600,135 @@ export function forecastLine(state, heapCushioned, startOil, oilMax) {
   return `PUMP ${best('pump')} ${tierName(best('pump'))} · WINCH ${best('winch')} · ${fast} ${best('leap')}`;
 }
 
+// R9 audit fix: forecastRoute above prices a CLEAN run from the start
+// oil. A player who burns extra turns (turn away, turn back, wander)
+// was still shown the clean numbers — the rail overpromised pips she
+// no longer had. forecastFromNow prices the route from the CURRENT
+// state instead: oil as it stands, turns still owed to each wall in
+// the chain direction, crack/shutter/catch only if still pending, a
+// carried-but-unspent tool priced as spent in its window, and routes
+// the run has already foreclosed (sand dumped, oil routed) returning
+// null. On a clean run it must equal forecastRoute exactly; the sim
+// asserts that on every cell and seed, plus wasteful-turn cells.
+export function forecastFromNow(state, route, oilMax) {
+  const f = state.flags;
+  const d = depthFlags(state);
+  const seal = sealDef(state);
+  const tool = toolDef(state);
+  const cap = (oil) => Math.max(0, Math.min(oilMax, oil));
+  if (f.escaped) return state.wrenOil;
+  if (f.sandDumped && !route.dumped) return null;
+  if (f.scaleOpen) {
+    if (f.oilRoute === 'pump' && route.kind !== 'pump') return null;
+    if (f.oilRoute === 'keep' && route.kind === 'pump') return null;
+    if (Boolean(f.sandDumped) !== route.dumped) return null;
+  }
+  // A tool carried but unspent is priced as spent in its window;
+  // past the window (ember/boots/net after the scale) it is dead
+  // weight and prices as nothing, exactly as useTool refuses it.
+  const pendingUsable = Boolean(tool && !d.toolUsed
+    && (tool.id === 'glass-prism' ? !f.lensRead : !f.scaleOpen && f.keyStage === 0));
+  const toolLive = Boolean(tool && (d.toolUsed || pendingUsable));
+  const armed = toolLive && (tool.id === 'iron-shod' || tool.id === 'key-net');
+  const melted = d.cushionMelted || (toolLive && tool.id === 'ember-flask');
+  const cleanLens = Boolean((seal && seal.lensClean) || (toolLive && tool.id === 'glass-prism'));
+  const netCatchPending = Boolean(toolLive && tool.id === 'key-net' && !f.keyCaught && f.keyStage === 0);
+  const dir = state.config.chainDirection;
+  const orient = ((state.orientation % 4) + 4) % 4;
+  const distTo = (from, target) => (((target - from) * dir) % 4 + 4) % 4;
+  // After the scale the heap no longer prices anything on pump/winch,
+  // and a player spins the short way to the adjacent lens wall and
+  // back overhead — one turn each, whichever order the theme dealt.
+  const shortDist = (from, target) => Math.min(distTo(from, target), 4 - distTo(from, target));
+  let oil = cap(state.wrenOil);
+  if (pendingUsable && tool.id === 'ember-flask') oil = cap(oil + tool.oilGain);
+  if (pendingUsable && tool.id === 'glass-prism') {
+    oil = cap(oil - (legacyDef(state).prismFree ? 0 : tool.oilCost));
+  }
+  let atScale = orient === state.config.scaleAt;
+  if (!f.scaleOpen) {
+    const turns = distTo(orient, state.config.scaleAt);
+    for (let t = 0; t < turns; t += 1) {
+      oil = cap(oil - 1);
+      if (t === 0 && d.knockShutter) oil = cap(oil - 1);
+      if (t === 0 && seal && seal.crackFlicker && !d.sealCracked
+        && !legacyDef(state).crackWaived) oil = cap(oil - seal.crackFlicker);
+    }
+    if (netCatchPending) oil = cap(oil - tool.catchCost);
+    if (route.dumped && !f.sandDumped) oil = cap(oil - 1); // flicker
+    if (route.kind === 'pump') {
+      const armedDelta = armed ? tool.pumpDelta : 0;
+      const emberDelta = toolLive && tool.id === 'ember-flask' ? tool.pumpDelta : 0;
+      const gain = Math.max(0, 2 + (route.dumped ? 2 : 0)
+        + (seal ? seal.pumpDelta : 0) + armedDelta + emberDelta + (d.knocked ? -2 : 0));
+      oil = cap(oil + gain);
+    }
+    atScale = true;
+  }
+  const flare = () => {
+    if (!f.lensRead && toolLive && tool.id === 'glass-prism') oil = cap(oil + 2);
+  };
+  if (route.kind === 'pump') {
+    if (!f.lensRead) {
+      oil = cap(oil - shortDist(atScale && !f.scaleOpen ? state.config.scaleAt : orient, state.config.lensAt));
+      flare();
+      oil = cap(oil - shortDist(state.config.lensAt, state.config.doorAt));
+    } else {
+      oil = cap(oil - shortDist(orient, state.config.doorAt));
+    }
+  } else if (route.kind === 'winch') {
+    if (!f.lensRead) {
+      oil = cap(oil - shortDist(atScale && !f.scaleOpen ? state.config.scaleAt : orient, state.config.lensAt));
+      flare();
+    }
+    if (!f.doorOpen) {
+      const boots = armed && tool.id === 'iron-shod' ? tool.winchStrain : 0;
+      oil = cap(oil - ((seal ? seal.winchStrain : 0) + boots));
+    }
+  } else {
+    // Leap family: charged lens reads at the scale wall, grit burns
+    // if the sand was dumped and nothing keeps the glass clean.
+    if (!f.lensRead) {
+      if (route.dumped && !cleanLens) oil = cap(oil - 1);
+      flare();
+    }
+    // Key already on the floor (second fall, e.g. a wasteful turn
+    // through the lens wall) is picked up free — no leap to price.
+    if (!f.keyTaken && f.keyStage !== 2 && !netCatchPending && !(armed && tool.id === 'iron-shod')) {
+      const heap = route.dumped ? false
+        : f.scaleOpen || distTo(orient, state.config.scaleAt) === 0
+          ? state.sandSide > 0 : dir > 0;
+      let cushioned;
+      if (melted || d.knocked) cushioned = false;
+      else if (seal && seal.cushion === 'always') cushioned = true;
+      else if (seal && seal.cushion === 'never') cushioned = false;
+      else cushioned = heap;
+      oil = cap(oil - (cushioned ? 1 : 2));
+    }
+  }
+  return oil;
+}
+
+// Rail line from the current state. Before the scale it prices all
+// three families as they stand NOW (extra turns already dimmed her);
+// after the oil is routed it only shows what is still reachable —
+// the old line kept advertising foreclosed routes until the lens.
+export function forecastLineFromNow(state, oilMax) {
+  const f = state.flags;
+  const priced = ROUTE_DEFS
+    .map((route) => ({ route, oil: forecastFromNow(state, route, oilMax) }))
+    .filter((entry) => entry.oil !== null);
+  const best = (kind) => Math.max(...priced.filter((e) => e.route.kind === kind).map((e) => e.oil));
+  const fast = toolDef(state) && toolDef(state).id === 'key-net' ? 'CAUGHT' : 'LEAP';
+  if (f.scaleOpen && f.oilRoute === 'pump') {
+    return `PUMP SET → ${best('pump')} ${tierName(best('pump'))}`;
+  }
+  if (f.scaleOpen && f.oilRoute === 'keep') {
+    return `OIL KEPT · WINCH ${best('winch')} · ${fast} ${best('leap')}`;
+  }
+  return `PUMP ${best('pump')} ${tierName(best('pump'))} · WINCH ${best('winch')} · ${fast} ${best('leap')}`;
+}
+
 // ---- Depth feats: six more ways the vault remembers you --------------
 
 export const DEPTH_FEAT_DEFS = [
@@ -664,7 +793,7 @@ export function depthObjective(state) {
 // ---- Rail geometry: one source for render + input --------------------
 // Left panel, where the star chart stood once the dial is spent.
 
-export const DEPTH_RAIL = { x: 30, y: 320, w: 270, h: 156 };
+export const DEPTH_RAIL = { x: 30, y: 298, w: 270, h: 184 };
 
 export function depthButtons() {
   const buttons = [];
@@ -674,16 +803,24 @@ export function depthButtons() {
       kind: 'seal',
       key: sealId,
       label: SEAL_DEFS[sealId].short,
-      rect: { x: DEPTH_RAIL.x + 6 + i * 88, y: DEPTH_RAIL.y + 28, w: 82, h: 38 },
+      rect: { x: DEPTH_RAIL.x + 6 + i * 88, y: DEPTH_RAIL.y + 24, w: 82, h: 36 },
     });
   });
+  // R9: tools in a 2x2 grid, not a 4-across strip. Each cell is wide
+  // enough for a drawn icon plus a 16px label and its price, so the
+  // rail reads as four priced choices at thumbnail size instead of
+  // texture. Same rects drive render and input hit-testing.
   TOOL_ORDER.forEach((toolId, i) => {
     buttons.push({
       id: `tool:${toolId}`,
       kind: 'tool',
       key: toolId,
       label: TOOL_DEFS[toolId].short,
-      rect: { x: DEPTH_RAIL.x + 6 + i * 66, y: DEPTH_RAIL.y + 70, w: 60, h: 38 },
+      rect: {
+        x: DEPTH_RAIL.x + 6 + (i % 2) * 133,
+        y: DEPTH_RAIL.y + 64 + Math.floor(i / 2) * 38,
+        w: 127, h: 34,
+      },
     });
   });
   return buttons;

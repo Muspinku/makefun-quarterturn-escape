@@ -44,7 +44,7 @@ import {
 } from '../game/js/puzzles.js';
 import {
   SEAL_ORDER, TOOL_ORDER, ROUTE_DEFS, chooseSeal, chooseTool, useTool,
-  forecastRoute, depthInvariants, depthFeatsFor, legacyFor, TOOL_DEFS, knockForWren,
+  forecastRoute, forecastFromNow, depthInvariants, depthFeatsFor, legacyFor, TOOL_DEFS, knockForWren,
 } from '../game/js/depth.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -467,7 +467,7 @@ check('turn-for-pip trade-off exact',
 // the order actually played, cap waste included — 270 depth cells
 // x 55,296 = 14,929,920 forecast-exact runs.
 const depthStats = {};
-function playDepthOpening(seed, seal, tool, knock = false) {
+function playDepthOpening(seed, seal, tool, knock = false, toScale = true) {
   // knock: false | 'after' (tool spent, then knock) | 'before'
   // (knock first, then tool chosen and spent into the fuller lamp)
   const state = createGameState(seed, 1);
@@ -486,13 +486,14 @@ function playDepthOpening(seed, seal, tool, knock = false) {
     if (!useTool(state, WREN_OIL_MAX).ok) check(`seed ${seed} tool ${tool} spent in window`, false);
   }
   if (knock === 'after' && !knockForWren(state, WREN_OIL_MAX).ok) check(`seed ${seed} knock-after answered at drawer`, false);
-  while (((state.orientation % 4) + 4) % 4 !== c.scaleAt) rotateVault(state, dir); // scale wall, key falls (net catches)
+  if (toScale) while (((state.orientation % 4) + 4) % 4 !== c.scaleAt) rotateVault(state, dir); // scale wall, key falls (net catches)
   return { state, c, dir };
 }
 function playDepthRoute(seed, seal, tool, route, knock = false) {
   const { state, c, dir } = playDepthOpening(seed, seal, tool, knock);
   const heap = state.sandSide > 0;
   const forecast = forecastRoute(state, ROUTE_DEFS.find((r) => r.id === route), heap, state.startOil, WREN_OIL_MAX);
+  const forecastNow = forecastFromNow(state, ROUTE_DEFS.find((r) => r.id === route), WREN_OIL_MAX);
   if (route.startsWith('dump')) dumpSand(state);
   const kind = route.toLowerCase().endsWith('pump') ? 'pump' : 'keep';
   weighToken(state, c.tokenWeight, kind);
@@ -517,12 +518,13 @@ function playDepthRoute(seed, seal, tool, route, knock = false) {
   }
   const escaped = escapeVault(state).ok && state.flags.escaped;
   const key = `${seal}/${tool}/${route}${knock ? `/knock-${knock}` : ''}`;
-  if (!depthStats[key]) depthStats[key] = { escaped: 0, oil: {}, turns: {}, forecastMiss: 0 };
+  if (!depthStats[key]) depthStats[key] = { escaped: 0, oil: {}, turns: {}, forecastMiss: 0, forecastNowMiss: 0 };
   const s = depthStats[key];
   if (escaped) s.escaped += 1;
   s.oil[state.wrenOil] = (s.oil[state.wrenOil] || 0) + 1;
   s.turns[state.rotations] = (s.turns[state.rotations] || 0) + 1;
   if (state.wrenOil !== forecast) s.forecastMiss += 1;
+  if (state.wrenOil !== forecastNow) s.forecastNowMiss += 1;
   const problems = depthInvariants(state, WREN_OIL_MAX);
   if (problems.length) check(`seed ${seed} ${key} invariants ${problems.join(',')}`, false);
   return state;
@@ -541,12 +543,73 @@ for (const seal of SEAL_ORDER) {
       const s = depthStats[key];
       check(`${key} escapes every seeded room`, s.escaped === SEEDED_ROOM_COUNT);
       check(`${key} forecast exact on every seed`, s.forecastMiss === 0);
+      check(`${key} forecast-from-now equals clean forecast`, s.forecastNowMiss === 0);
       check(`${key} turns split classic/long`,
         JSON.stringify(s.turns) === JSON.stringify({ [DEPTH_TURNS[route]]: SEEDED_ROOM_COUNT / 2, [DEPTH_TURNS[route] + 1]: SEEDED_ROOM_COUNT / 2 }));
      }
     }
   }
 }
+
+// 7b. R9 wasteful turns: the rail forecast must stay exact when the
+// player burns turns the clean forecast never priced. Two patterns
+// over every seal/tool/route/knock cell on 1,024 strided seeds:
+// (A) at the drawer after committing, turn away and back before the
+// scale; (B) at the scale wall, turn away and back before weighing.
+// forecastFromNow is read after the waste (and again after the oil
+// is routed, where only the committed family may price) and must
+// equal the final oil of the played route, every run escaped.
+{
+  let wasteRuns = 0; let wasteEscaped = 0; let wasteMiss = 0; let committedMiss = 0;
+  const finishRoute = (state, c, dir, route) => {
+    if (route.toLowerCase().endsWith('pump')) {
+      rotateTo(state, c.lensAt); readChartThroughLens(state); takeBrassKey(state);
+      tryKeypadCode(state, c.keypadCode); rotateTo(state, c.doorAt); turnBrassKey(state);
+    } else if (route.toLowerCase().endsWith('winch')) {
+      rotateTo(state, c.lensAt); readChartThroughLens(state); takeBrassKey(state);
+      tryKeypadCode(state, c.keypadCode); turnBrassKey(state);
+    } else {
+      readChartThroughLens(state);
+      // A wasteful turn through the lens wall drops the key to the
+      // floor: pick it up free instead of leaping for it.
+      if (state.flags.keyStage === 2) takeBrassKey(state); else leapForKey(state);
+      tryKeypadCode(state, c.keypadCode); turnBrassKey(state);
+    }
+    return escapeVault(state).ok && state.flags.escaped;
+  };
+  for (const pattern of ['drawer-waste', 'scale-waste']) {
+    for (const seal of SEAL_ORDER) {
+      for (const tool of ['none', ...TOOL_ORDER]) {
+        for (const route of DEPTH_ROUTES) {
+          for (const knock of [false, 'after', 'before']) {
+            for (let i = 0; i < 1024; i += 1) {
+              const seed = i * 54 + 7;
+              const { state, c, dir } = playDepthOpening(seed, seal, tool, knock, pattern === 'scale-waste');
+              rotateVault(state, -dir); rotateVault(state, dir); // the waste: -2 pips, sand back
+              const routeDef = ROUTE_DEFS.find((r) => r.id === route);
+              const forecast = forecastFromNow(state, routeDef, WREN_OIL_MAX);
+              if (pattern === 'drawer-waste') {
+                while (((state.orientation % 4) + 4) % 4 !== c.scaleAt) rotateVault(state, dir);
+              }
+              if (route.startsWith('dump')) dumpSand(state);
+              weighToken(state, c.tokenWeight, route.toLowerCase().endsWith('pump') ? 'pump' : 'keep');
+              const committed = forecastFromNow(state, routeDef, WREN_OIL_MAX);
+              const escaped = finishRoute(state, c, dir, route);
+              wasteRuns += 1;
+              if (escaped) wasteEscaped += 1;
+              if (state.wrenOil !== forecast) wasteMiss += 1;
+              if (state.wrenOil !== committed) committedMiss += 1;
+            }
+          }
+        }
+      }
+    }
+  }
+  check(`wasteful-turn forecast exact (${wasteRuns} runs)`, wasteMiss === 0);
+  check(`committed-route forecast exact (${wasteRuns} runs)`, committedMiss === 0);
+  check(`wasteful-turn runs all escaped (${wasteEscaped}/${wasteRuns})`, wasteEscaped === wasteRuns);
+}
+
 // The answering knock must flip route families, never dominate:
 // classic winch gains exactly 1, long winch breaks even (her pour
 // hits the cap), pump loses 1 classic / 2 long, and across the whole
@@ -756,6 +819,6 @@ console.log(
   + `dump+pump ${routeStats.dumpPump.escaped} turns ${JSON.stringify(routeStats.dumpPump.rotations)}/oil ${JSON.stringify(routeStats.dumpPump.oil)}/${JSON.stringify(routeStats.dumpPump.tiers)}, `
   + `dump+winch ${routeStats.dumpWinch.escaped} turns ${JSON.stringify(routeStats.dumpWinch.rotations)}/oil ${JSON.stringify(routeStats.dumpWinch.oil)}/${JSON.stringify(routeStats.dumpWinch.tiers)}, `
   + `dump+leap ${routeStats.dumpLeap.escaped} turns ${JSON.stringify(routeStats.dumpLeap.rotations)}/oil ${JSON.stringify(routeStats.dumpLeap.oil)}/${JSON.stringify(routeStats.dumpLeap.tiers)}), `
-  + `depth 180 seal/tool/route/knock plans (270 cells with both knock orders) x ${SEEDED_ROOM_COUNT} = 14929920 escaped forecast-exact (knock flips pump -1/-2 vs winch +1/0 classic/long, knock-before-prism -1 long priced exact, key net catches mid-fall, no dominance), theme lock orders classic 27648 (4/3/2 turns) + long 27648 (5/4/3, lens wall before scale, +1 start pip), BFS minimums per order, ${parsed} modules parsed, failures=${failures}`,
+  + `depth 180 seal/tool/route/knock plans (270 cells with both knock orders) x ${SEEDED_ROOM_COUNT} = 14929920 escaped forecast-exact (knock flips pump -1/-2 vs winch +1/0 classic/long, knock-before-prism -1 long priced exact, key net catches mid-fall, no dominance, forecast-from-now equals clean forecast on every cell, plus 552960 wasteful-turn runs forecast-exact), theme lock orders classic 27648 (4/3/2 turns) + long 27648 (5/4/3, lens wall before scale, +1 start pip), BFS minimums per order, ${parsed} modules parsed, failures=${failures}`,
 );
 process.exitCode = failures === 0 ? 0 : 1;

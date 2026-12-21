@@ -35,7 +35,22 @@ const META_DEFAULTS = {
 function loadMeta() {
   try {
     const raw = localStorage.getItem(META_KEY);
-    if (raw) return { ...META_DEFAULTS, ...JSON.parse(raw) };
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      // R9 audit: a hand-edited or half-written meta with wrong types
+      // (feats as a string, sealHistory null) used to crash the first
+      // render. Keep only fields whose type matches the defaults.
+      const clean = { ...META_DEFAULTS };
+      for (const key of Object.keys(META_DEFAULTS)) {
+        const want = META_DEFAULTS[key];
+        const got = parsed && typeof parsed === 'object' ? parsed[key] : undefined;
+        if (Array.isArray(want)) { if (Array.isArray(got)) clean[key] = got.filter((v) => typeof v === 'string'); }
+        else if (want && typeof want === 'object') { if (got && typeof got === 'object' && !Array.isArray(got)) clean[key] = got; }
+        else if (want === null) { if (got === null || typeof got === 'number' || typeof got === 'string') clean[key] = got; }
+        else if (typeof got === typeof want && Number.isFinite(got)) clean[key] = got;
+      }
+      return clean;
+    }
   } catch { /* private mode: meta simply does not persist */ }
   return { ...META_DEFAULTS };
 }
@@ -689,6 +704,11 @@ function frame(now) {
 }
 
 if (shotMode) stageShot(shotMode);
-else startRun(params.has('seed') ? Number(params.get('seed')) : randomSeed(), 1);
+else {
+  // R9 audit: ?seed=abc used to decode NaN into undefined theme and
+  // crash on first render. A non-finite seed is just a random room.
+  const seedParam = Number(params.get('seed'));
+  startRun(params.has('seed') && Number.isFinite(seedParam) ? Math.trunc(seedParam) : randomSeed(), 1);
+}
 attachInput(canvas, app);
 requestAnimationFrame(frame);

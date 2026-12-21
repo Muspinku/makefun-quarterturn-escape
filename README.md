@@ -69,7 +69,10 @@ as the run earns them and are kept forever.
 
 After the gravity drawer, before you turn to the scale wall, you commit
 two choices that cannot be unmade — the depth rail in the left panel
-prices every option and forecasts all three route families live:
+prices every option (four tools in a 2×2 grid, icon and price each)
+and forecasts all three route families live, priced from the run as
+it stands: burn extra turns and the forecast dims with her lamp;
+route the oil and foreclosed routes stop advertising:
 
 - **Seal IRON first** — every leap lands soft, even bare or dumped;
   the price is a weaker pump (−1) and winch strain (−1 pip).
@@ -108,7 +111,9 @@ prices every option and forecasts all three route families live:
 3 seals × 5 tool choices × 6 routes × knock-or-not = **180 plans**,
 and the simulator plays every one over all 55,296 seeds — knock
 plans in both orders, 14,929,920 depth runs: all escape, final oil
-exactly matches the rail forecast on every seed, and nothing
+exactly matches the rail forecast on every seed — and 552,960
+wasteful-turn runs (turn away and back at the drawer or the scale)
+still land exactly on the from-now forecast — and nothing
 dominates — every seal, tool and the knock each win somewhere and
 pay somewhere. Pump numbers everywhere are the gross displacement
 under your current commitments; dumping nets +1 pip after its
