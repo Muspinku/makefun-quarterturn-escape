@@ -1,4 +1,4 @@
-# QUARTERTURN — gravity changes walls, every turn dims your sister Wren's lamp: theme flips the lock order, knock and she answers, seal IRON or GLASS, dump or leap. 5 locks · 144 plans · 55,296 rooms.
+# QUARTERTURN — gravity changes walls, every turn dims your sister Wren's lamp: theme flips lock order, knock and she answers, catch the key mid-fall, dump or leap. 5 locks · 180 plans · 55,296 rooms.
 
 [![make.fun](https://make.fun/badge/best-escape-room-game-20261221-1600.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
 [![rank](https://make.fun/badge/best-escape-room-game-20261221-1600/Muspinku/makefun-quarterturn-escape/rank.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
@@ -21,12 +21,13 @@ you spent.
    into the great ring.
 2. **Gravity drawer** — turn the vault until the drawer wall is the floor.
    The chest slides, the drawer springs: an iron token and Wren's note
-   ("At the scale you choose: pump it back to me, or keep it and leap.").
+   ("Every turn spends my light. Knock and I'll answer. — W.").
 3. **Counterweight scale — TWO DECISIONS** — turn fully upside-down, where
    the ceiling scale stands on the floor and the brass key falls onto a
    ledge. First the sand: **DUMP IT** into the counterweight — her lamp
    **flickers −1 pip immediately**, paid on the spot — and the pump then
-   displaces **+4 pips (blazing)**. But the leap cushion is gone (−2 bare
+   displaces **+2 pips more gross (net +1)** under whatever seal, tool
+   and knock you committed. But the leap cushion is gone (−2 bare
    iron) and grit coats the lens, so a charged lens reading off its wall
    burns 1 pip clear. Or keep the sand heaped. Then weigh the token at
    its tally-mark notch and choose, with no undo: **PUMP TO WREN** or
@@ -64,7 +65,7 @@ proves each route's turn count is its minimum in both lock orders
 (SANDBANKER, BLAZING, WINCHWRIGHT, CUSHION LEAP…) light up in the HUD
 as the run earns them and are kept forever.
 
-## Twin seals, one tool, the answering knock (144 plans)
+## Twin seals, one of four tools, the answering knock (180 plans)
 
 After the gravity drawer, before you turn to the scale wall, you commit
 two choices that cannot be unmade — the depth rail in the left panel
@@ -76,13 +77,16 @@ prices every option and forecasts all three route families live:
   lens reads grit-free; the price is a bare leap and a seal
   crack (−1 flicker) on the next turn.
 - **Refuse both (BARE)** — old prices, the best winch and dump-pump.
-- **Take ONE tool** from the drawer; the other two are lost for the
-  run: EMBER FLASK (+2 pips now, melts the cushion, pump −3),
-  IRON-SHOD BOOTS (free leap, pump −1, winch strain −1), or GLASS
+- **Take ONE tool** from the drawer; the other three are lost for
+  the run: EMBER FLASK (+2 pips now, melts the cushion, pump −3),
+  IRON-SHOD BOOTS (free leap, pump −1, winch strain −1), GLASS
   PRISM (grit-proof lens read, split −1 now, flare +2 on the read —
-  net +1, the pump specialist). Carrying a tool out unused is its
-  own feat. A clean lens waives grit only; it never replaces kept
-  oil or the lens wall.
+  net +1, the pump specialist), or KEY NET (rig it under the ledge
+  and it catches the brass key on its first fall — catch −1 pip,
+  pump −1, no leap and no second fall; it owns the bare-leap rooms
+  and pays on pump/winch). Carrying a tool out unused is its own
+  feat. A clean lens waives grit only; it never replaces kept oil
+  or the lens wall.
 - **Knock, and Wren answers** — once, at the drawer, before you turn
   away: she shutters her lamp and pours her reserve back, +2 pips
   now. The prices interlock: the next turn dims double, the pump she
@@ -90,20 +94,26 @@ prices every option and forecasts all three route families live:
   loose (no cushion, whatever seal packed it). Dump commits you to
   the pump; the knock commits you to keeping the oil — winch routes
   gain a pip in classic rooms and break even in long-order rooms
-  (her pour hits the cap), pump routes lose one or two. Ember spent
-  first wastes the pour against the cap.
+  (her pour hits the cap), pump routes lose one or two. The order
+  you knock in is recorded and the rail forecast replays that exact
+  order: knock before the prism splits and her pour hits the cap —
+  one pip poorer in long rooms, priced on the rail before you turn.
 - **Legacy between runs** — how bright Wren's lamp was when you
   climbed out changes the next vault: a blazing escape leaves an
   EMBER GIFT (+1 pip, glass polished, no crack), a thread escape
   leaves CRACKED GLASS (the glass seal is locked next run, visibly),
   bright leaves STEADY HAND (prism splits no light), dark leaves a
-  spare flask. Eight depth feats track the combinations.
+  spare flask. Nine depth feats track the combinations.
 
-3 seals × 4 tool choices × 6 routes × knock-or-not = **144 plans**,
-and the simulator plays every one over all 55,296 seeds (7,962,624
-depth runs): all escape, final oil exactly matches the rail forecast
-on every seed, and nothing dominates — every seal, tool and the knock
-each win somewhere and pay somewhere.
+3 seals × 5 tool choices × 6 routes × knock-or-not = **180 plans**,
+and the simulator plays every one over all 55,296 seeds — knock
+plans in both orders, 14,929,920 depth runs: all escape, final oil
+exactly matches the rail forecast on every seed, and nothing
+dominates — every seal, tool and the knock each win somewhere and
+pay somewhere. Pump numbers everywhere are the gross displacement
+under your current commitments; dumping nets +1 pip after its
+flicker, and no label quotes a static "+4" your seal, tool or knock
+has already repriced.
 
 ## 55,296 seeded rooms that remember you
 

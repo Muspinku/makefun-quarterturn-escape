@@ -38,7 +38,7 @@ export function scaleNotchButtons() {
 }
 
 // Decision one: spend the sand into the counterweight (flicker −1 now,
-// pump +4 blazing,
+// pump displaces +2 more gross = net +1 under current commitments,
 // leap cushion gone, grit on the lens) or keep it heaped under the ledge.
 export function scaleSandButton() {
   return {
@@ -289,7 +289,7 @@ export function drawScalePanel(ctx, state, view) {
   ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 17px Georgia, serif'; ctx.textAlign = 'center';
   ctx.fillText('OIL', 168, 36);
   ctx.font = 'bold 12px Georgia, serif';
-  ctx.fillText(state.flags.sandDumped ? '3 PIPS' : '2 PIPS', 168, 52);
+  ctx.fillText(`${pumpPips(state)} PIPS`, 168, 52);
   ctx.restore();
   // sand gauge + Wren's pips: the price tag, readable before choosing
   const dumped = state.flags.sandDumped;
@@ -318,8 +318,8 @@ export function drawScalePanel(ctx, state, view) {
   ctx.font = 'bold 15.5px Georgia, serif';
   ctx.fillText(
     dumped
-      ? `✓ SAND DUMPED — flicker paid · pump +${pumpPips(state)} · leap priced by seal`
-      : `DUMP THE SAND?  flicker −1 now · pump +${pumpPips(state) + 2} with sand`,
+      ? `✓ SAND DUMPED — flicker paid · pump displaces +${pumpPips(state)} gross · net +1`
+      : `DUMP THE SAND?  flicker −1 now · pump displaces +${pumpPips(state) + 2} gross · net +1`,
     cx, sandBtn.rect.y + 27,
   );
   // notch buttons: arm first
@@ -342,14 +342,14 @@ export function drawScalePanel(ctx, state, view) {
       btn: scaleRouteButtons()[0],
       title: `PUMP TO WREN  +${pumpPips(state)} PIPS`,
       lines: dumped
-        ? ['Sand rides the pump down.', 'Her lamp goes BLAZING.', `Blazing escape · ${turns.pump} turns`]
-        : ['Her lamp flares. Lens reads', 'on its wall, door overhead.', `Bright escape · ${turns.pump} turns`],
+        ? ['Sand rides the pump down.', 'Rail forecast is exact.', `Door overhead · ${turns.pump} turns`]
+        : ['Her lamp flares. Lens reads', 'on its wall, door overhead.', `Rail forecast is exact · ${turns.pump} turns`],
       fill: '#1d5c43', hotFill: '#2e7d5b',
     },
     {
       btn: scaleRouteButtons()[1], title: 'KEEP THE OIL  +0',
       lines: dumped
-        ? ['Lens + winch charged, grit', 'on the glass. Flicker paid:', `${turns.winch} turns, thread — leap is bare`]
+        ? ['Lens + winch charged, grit', 'on the glass. Flicker paid.', 'Rail forecast is exact.']
         : ['Lens + winch charged. Leap', `for the key, out in ${turns.leap} turns.`, 'Her lamp pays for your speed'],
       fill: '#6d3a1e', hotFill: '#8a4a24',
     },

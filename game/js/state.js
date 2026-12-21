@@ -85,6 +85,7 @@ export function createGameState(seed, runNumber = 1, memory = null) {
       lensRead: false,       // lock 4: lens reads the code
       keyStage: 0,           // 0 hidden, 1 fallen to ledge, 2 fallen to floor
       keyTaken: false,
+      keyCaught: false,     // key net caught it on the first fall (R8)
       leapt: false,          // took the key off its ledge, at oil cost
       leapCushioned: false,  // the leap landed on heaped sand, not iron
       sandDumped: false,     // second decision: sand spent into the scale
@@ -93,7 +94,7 @@ export function createGameState(seed, runNumber = 1, memory = null) {
       keypadOk: false,
       doorOpen: false,       // lock 5: ceiling door (upside-down again)
       escaped: false,
-    depth: { seal: null, sealCracked: false, tool: null, toolUsed: false, toolArmed: false, cushionMelted: false, knocked: false, knockShutter: false, knockWindowClosed: false, legacyId: legacy.id },
+    depth: { seal: null, sealCracked: false, tool: null, toolUsed: false, toolArmed: false, cushionMelted: false, knocked: false, knockShutter: false, knockWindowClosed: false, knockBeforeTool: false, legacyId: legacy.id },
     },
     failedAttempts: 0,
     hintsUsed: 0,
@@ -133,9 +134,13 @@ export function leapOilCost(state) {
   return depthLeapCost(state, LEAP_OIL_COST_CUSHIONED, LEAP_OIL_COST_BARE, !state.flags.sandDumped && state.sandSide > 0);
 }
 
-// What the scale pump will displace if you choose it now: two pips, or
-// four when the dumped sand rides the counterweight down with it —
-// gross, before the −1 flicker already paid at the dump.
+// What the scale pump will displace if you choose it now, under the
+// seal/tool/knock already committed: two pips base, +2 when the
+// dumped sand rides the counterweight down. This is the GROSS
+// displacement; dumping nets +1 pip against the undumped pump route
+// (the −1 flicker is paid at the dump, before weighing) and the lamp
+// cap can still bite. Every label that quotes a pump number quotes
+// THIS function — never a static "+4" the commitments have repriced.
 export function pumpPips(state) {
   return Math.max(0, SCALE_PUMP_PIPS + (state.flags.sandDumped ? SAND_DUMP_PUMP_BONUS : 0) + sealPumpDelta(state));
 }
@@ -156,7 +161,7 @@ export function routeLabel(state) {
   const f = state.flags;
   if (!f.scaleOpen) {
     return f.sandDumped
-      ? `SAND DUMPED · flicker −1 paid, pump +${pumpPips(state)}, leap bare −2`
+      ? `SAND DUMPED · flicker paid, pump displaces +${pumpPips(state)} (net +1)`
       : 'undecided — sand first, then the scale';
   }
   const turns = routeTurns(state.config.theme);
@@ -269,7 +274,9 @@ export function endingLine(state) {
         ? `You turned her world ${turns} times, spent the sand, and pumped her lamp blazing. Wren is laughing in the light you bought her.`
         : `You turned her world ${turns} times and kept the oil — and her lamp is blazing anyway. She answered, and it was enough.`;
     case 'bright':
-      return `You turned her world ${turns} times and pumped her light back. Her lamp never faltered. Wren is still humming.`;
+      return f.oilRoute === 'pump'
+        ? `You turned her world ${turns} times and pumped her light back. Her lamp never faltered. Wren is still humming.`
+        : `You turned her world ${turns} times and kept the oil — and her lamp stayed bright anyway. She answered, and it was enough.`;
     case 'dim':
       return `You turned her world ${turns} times.${leap}${winch} Wren's lamp is low, but she can see your face.`;
     case 'thread':
@@ -292,13 +299,13 @@ export function objectiveFor(state) {
   if (!f.tokenTaken) return 'Objective: take the iron token and Wren\'s note from the drawer.';
   const depthObj = depthObjective(state);
   if (depthObj) return depthObj;
-  if (!f.scaleOpen) return `Objective: scale wall (${turnInstruction(state, c.scaleAt)}): SAND? dump −1, pump +${pumpPips(state) + 2} — then weigh + ROUTE oil.`;
+  if (!f.scaleOpen) return `Objective: scale wall (${turnInstruction(state, c.scaleAt)}): SAND? dump −1 now, pump displaces +${pumpPips(state) + 2} (net +1) — then weigh + ROUTE oil.`;
   if (!f.lensRead && f.lensCharged) {
     if (lensGritBurnsHere(state)) {
       return 'Objective: grit on the lens — BURN 1 pip here, or turn to the lens wall, washed free.';
     }
     return f.keyTaken
-      ? 'Objective: lens charged — select it, read the chart on THIS wall.'
+      ? 'Objective: lens charged, key in hand — select the lens, read the chart on THIS wall.'
       : `Objective: read the chart here, then LEAP for the key (−${leapOilCost(state)}${sandCushioned(state) ? ', sand' : ', iron'}) or turn on.`;
   }
   if (!f.lensRead) return `Objective: lens wall (${turnInstruction(state, c.lensAt)}): select the lens, read the chart. Key falls there.`;

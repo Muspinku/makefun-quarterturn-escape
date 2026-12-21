@@ -7,7 +7,7 @@
 // her — which changes the next run (spare flask, remembered wall).
 import {
   createGameState, addItem, endingLine, atOrientation, turnInstruction,
-  leapOilCost, sandCushioned, featsFor, WREN_OIL_MAX,
+  leapOilCost, sandCushioned, featsFor, pumpPips, WREN_OIL_MAX,
 } from './state.js';
 import {
   readChart, tryDialSequence, installCrank, rotateVault, takeDrawerLoot,
@@ -135,7 +135,9 @@ function stageShot(shot) {
   startRun(shot === '3' ? 18437 : 19012, 3);
   const f = state.flags;
   if (shot === '1' || shot === '2') {
-    Object.assign(depthFlags(state), { seal: 'iron', tool: 'ember-flask' });
+    Object.assign(depthFlags(state), shot === '1'
+      ? { seal: 'iron', tool: 'key-net', toolUsed: true, toolArmed: true }
+      : { seal: 'iron', tool: 'ember-flask' });
     f.clueSeen = true; f.safeOpen = true; f.crankInstalled = true;
     f.drawerOpen = true; f.tokenTaken = true; f.noteTaken = true;
     addItem(state, 'crank-handle'); addItem(state, 'iron-token'); addItem(state, 'wren-note');
@@ -152,21 +154,24 @@ function stageShot(shot) {
       [item.x, item.y] = spots[i % spots.length];
     });
     if (shot === '1') {
-      // COVER: the leap moment. Vault settled upside-down, brass key
-      // huge on its ledge centre frame with its price under it, sand
-      // heaped beneath, Wren at the porthole, ceiling door overhead,
-      // depth rail burning IRON + EMBER under last run's EMBER GIFT.
-      f.keyStage = 1;
+      // COVER: the catch. Vault settled upside-down, brass key huge in
+      // the rigged net centre frame — caught mid-fall on its first
+      // fall, price under it, no leap needed — Wren at the porthole,
+      // ceiling door overhead, rail burning IRON + NET under EMBER
+      // GIFT. Oil honest: start 8 (gift), two turns, catch −1 = 5.
+      f.keyStage = 1; f.keyCaught = true; f.keyTaken = true;
+      addItem(state, 'brass-key');
       depthFlags(state).knockWindowClosed = true; // turned away from the drawer
-      state.orientation = 2; state.rotations = 2; state.wrenOil = 6;
+      state.orientation = 2; state.rotations = 2; state.wrenOil = 5;
       state.sandSide = 1; state.lastTurnDir = 1;
       view.angle = Math.PI; view.angleFrom = view.angle; view.angleTo = Math.PI;
       view.angleStart = performance.now() - 620;
       view.keyEntity = { x: 676, y: 330, vy: 0, ledge: true };
       view.keyScale = 1.18; // cover: the key is the hero of the frame
-      view.juiceX = 428; view.juiceY = 142; // CLANK clear of every label
+      view.juiceWord = 'CAUGHT!';
+      view.juiceX = 428; view.juiceY = 142; // clear of every label
       view.lampSwing = 0.55;
-      state.message = 'Iron sealed, ember in hand. Leap soft (−1) — or weigh the token.';
+      state.message = 'The net caught the key mid-fall (−1). Weigh, keep the oil, out in 2 — no leap.';
     } else {
       // THE COMMIT: one turn in, drawer wall down, seal + tool just
       // chosen at the drawer — the other seal and tools already lost,
@@ -259,7 +264,9 @@ function doRotate(direction) {
   const result = rotateVault(state, direction);
   if (!result.ok) { sfx.playError(); say(result.message); return; }
   sfx.playVaultTurn();
-  juice(direction > 0 ? 'CLANK!' : 'WHUMP!', ROOM.x + ROOM.size / 2, ROOM.y + ROOM.size - 70);
+  const justCaught = state.flags.keyCaught && keyStageBefore === 0;
+  juice(justCaught ? 'CAUGHT!' : direction > 0 ? 'CLANK!' : 'WHUMP!',
+    justCaught ? 676 : ROOM.x + ROOM.size / 2, justCaught ? 210 : ROOM.y + ROOM.size - 70);
   view.angleFrom = view.angle;
   view.angleTo = state.orientation * Math.PI / 2;
   view.angleStart = performance.now();
@@ -275,8 +282,12 @@ function doRotate(direction) {
   }
   if (state.flags.keyStage === 1 && keyStageBefore === 0) {
     // first fall: the key rains down centre-frame onto its ledge, huge
-    // and bright, its leap price written under it once it lands
-    view.keyEntity = { x: keySpotPoint(state.config.keySpot).screenX, y: ROOM.y + 84, vy: 60, ledge: true };
+    // and bright, its leap price written under it once it lands — or
+    // straight into the rigged net, caught mid-fall where it hangs
+    view.keyEntity = state.flags.keyCaught
+      ? { x: 676, y: 330, vy: 0, ledge: true }
+      : { x: keySpotPoint(state.config.keySpot).screenX, y: ROOM.y + 84, vy: 60, ledge: true };
+    if (state.flags.keyCaught) view.keyScale = 1.18;
   }
   say(result.message);
 }
@@ -351,7 +362,7 @@ function onAction(id) {
   if (id.startsWith('item:')) {
     const itemId = id.slice(5);
     if (itemId === 'wren-note') {
-      say('Wren\'s note: "Every turn spends my light. At the scale, two choices: dump the sand and pump me blazing, or keep its cushion and leap. I\'ll knock either way. — W."');
+      say('Wren\'s note: "Every turn spends my light. Dump the sand and pump me back, keep the oil and leap — or net the falling key. Knock and I\'ll answer. — W."');
       sfx.playClick();
       return;
     }
@@ -504,18 +515,18 @@ function onAction(id) {
   }
   if (id === 'sand') {
     if (f.sandDumped) {
-      say('The tank is empty — its sand rides the counterweight. Pump would displace 4 pips; the ledge is bare and grit coats the lens.');
+      say(`The tank is empty — its sand rides the counterweight. Pump now displaces +${pumpPips(state)} pips gross under your commitments (net +1, flicker paid); the ledge is bare and grit coats the lens.`);
     } else if (f.tokenTaken && !f.scaleOpen && atOrientation(state, state.config.scaleAt)) {
       // at the scale wall the tank is a decision, not an inspection
       view.panel = 'scale';
       view.scaleNotch = null;
-      say('The sand valve. Dump it into the counterweight (flicker −1 now, pump +4 blazing, leap bare, lens grit) — or keep its cushion and route the oil.');
+      say(`The sand valve. Dump it into the counterweight (flicker −1 now, pump displaces +${pumpPips(state) + 2} gross = net +1, leap bare, lens grit) — or keep its cushion and route the oil.`);
     } else {
       say(state.sandSide === 0
-        ? 'Sand ballast, settled. Every turn pours it to the trailing side — heaped under the ledge it cushions a leap (−1). Or dump it at the scale: flicker −1 now, pump +4 blazing, cushion gone.'
+        ? `Sand ballast, settled. Every turn pours it to the trailing side — heaped under the ledge it cushions a leap (−1). Or dump it at the scale: flicker −1 now, pump displaces +${pumpPips(state) + 2} gross = net +1, cushion gone.`
         : sandCushioned(state)
-          ? `Sand heaped under the key ledge: a leap now costs only −${leapOilCost(state)} pip. Or dump it at the scale for a blazing pump — cushion gone, grit on the lens.`
-          : `Sand poured away from the ledge: bare iron below, a leap costs −${leapOilCost(state)} pips. Dumping it at the scale would still buy a blazing pump.`);
+          ? `Sand heaped under the key ledge: a leap now costs only −${leapOilCost(state)} pip. Or dump it at the scale (net +1 pump) — cushion gone, grit on the lens.`
+          : `Sand poured away from the ledge: bare iron below, a leap costs −${leapOilCost(state)} pips. Dumping it at the scale would still buy net +1 pump.`);
     }
     sfx.playClick();
     return;

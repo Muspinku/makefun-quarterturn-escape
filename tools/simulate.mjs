@@ -459,11 +459,17 @@ check('turn-for-pip trade-off exact',
 // optional answering knock), turns to the scale, then plays the route
 // through the real puzzles. Final oil must equal the forecast table
 // in depth.js for that seed's heap, the escape must land in the
-// route's turn count, and no invariant may break. 3 seals x 4 tool
-// choices (none + three) x 6 routes x 2 knock choices = 144 plans
-// x 55,296 seeds, all escaped, or the build does not ship.
+// route's turn count, and no invariant may break. 3 seals x 5 tool
+// choices (none + four, R8 adds the KEY NET) x 6 routes x 2 knock
+// choices = 180 plans x 55,296 seeds, all escaped, or the build does
+// not ship. Knock plans are played in BOTH orders (knock before the
+// tool is spent, and after) over every seed: the forecast must price
+// the order actually played, cap waste included — 270 depth cells
+// x 55,296 = 14,929,920 forecast-exact runs.
 const depthStats = {};
 function playDepthOpening(seed, seal, tool, knock = false) {
+  // knock: false | 'after' (tool spent, then knock) | 'before'
+  // (knock first, then tool chosen and spent into the fuller lamp)
   const state = createGameState(seed, 1);
   const c = state.config;
   const dir = c.chainDirection;
@@ -474,12 +480,13 @@ function playDepthOpening(seed, seal, tool, knock = false) {
   takeDrawerLoot(state);
   const sealResult = chooseSeal(state, seal);
   if (!sealResult.ok) check(`seed ${seed} seal ${seal} commits at drawer`, false);
+  if (knock === 'before' && !knockForWren(state, WREN_OIL_MAX).ok) check(`seed ${seed} knock-before answered at drawer`, false);
   if (tool !== 'none') {
     if (!chooseTool(state, tool).ok) check(`seed ${seed} tool ${tool} taken at drawer`, false);
     if (!useTool(state, WREN_OIL_MAX).ok) check(`seed ${seed} tool ${tool} spent in window`, false);
   }
-  if (knock && !knockForWren(state, WREN_OIL_MAX).ok) check(`seed ${seed} knock answered at drawer`, false);
-  while (((state.orientation % 4) + 4) % 4 !== c.scaleAt) rotateVault(state, dir); // scale wall, key falls
+  if (knock === 'after' && !knockForWren(state, WREN_OIL_MAX).ok) check(`seed ${seed} knock-after answered at drawer`, false);
+  while (((state.orientation % 4) + 4) % 4 !== c.scaleAt) rotateVault(state, dir); // scale wall, key falls (net catches)
   return { state, c, dir };
 }
 function playDepthRoute(seed, seal, tool, route, knock = false) {
@@ -509,7 +516,7 @@ function playDepthRoute(seed, seal, tool, route, knock = false) {
     turnBrassKey(state);
   }
   const escaped = escapeVault(state).ok && state.flags.escaped;
-  const key = `${seal}/${tool}/${route}${knock ? '/knock' : ''}`;
+  const key = `${seal}/${tool}/${route}${knock ? `/knock-${knock}` : ''}`;
   if (!depthStats[key]) depthStats[key] = { escaped: 0, oil: {}, turns: {}, forecastMiss: 0 };
   const s = depthStats[key];
   if (escaped) s.escaped += 1;
@@ -525,12 +532,12 @@ const DEPTH_TURNS = { pump: 4, dumpPump: 4, winch: 3, dumpWinch: 3, leap: 2, dum
 for (const seal of SEAL_ORDER) {
   for (const tool of ['none', ...TOOL_ORDER]) {
     for (const route of DEPTH_ROUTES) {
-     for (const knock of [false, true]) {
+     for (const knock of [false, 'after', 'before']) {
       for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
         playDepthRoute(seed, seal, tool, route, knock);
       }
 
-      const key = `${seal}/${tool}/${route}${knock ? '/knock' : ''}`;
+      const key = `${seal}/${tool}/${route}${knock ? `/knock-${knock}` : ''}`;
       const s = depthStats[key];
       check(`${key} escapes every seeded room`, s.escaped === SEEDED_ROOM_COUNT);
       check(`${key} forecast exact on every seed`, s.forecastMiss === 0);
@@ -546,15 +553,24 @@ for (const seal of SEAL_ORDER) {
 // seal x tool x route matrix the knock delta takes both signs.
 {
   check('knock winch oil splits classic 5 / long 4',
-    JSON.stringify(depthStats['bare/none/winch/knock'].oil) === JSON.stringify({ 4: 27648, 5: 27648 }));
+    JSON.stringify(depthStats['bare/none/winch/knock-after'].oil) === JSON.stringify({ 4: 27648, 5: 27648 }));
   check('knock pump oil splits classic 4 / long 3',
-    JSON.stringify(depthStats['bare/none/pump/knock'].oil) === JSON.stringify({ 3: 27648, 4: 27648 }));
+    JSON.stringify(depthStats['bare/none/pump/knock-after'].oil) === JSON.stringify({ 3: 27648, 4: 27648 }));
+  // Knock timing is priced exact, not canonical: prism-first saves a
+  // pip in long rooms (her pour would hit the cap), classic ties.
+  check('prism knock-before loses exactly 1 in long, ties classic (winch)',
+    depthStats['bare/glass-prism/winch/knock-before'].oil[5] === 27648
+    && depthStats['bare/glass-prism/winch/knock-after'].oil[6] === 55296);
+  check('net catches on every seed, leap route needs no leap',
+    depthStats['bare/key-net/leap'].escaped === SEEDED_ROOM_COUNT
+    && JSON.stringify(depthStats['bare/key-net/leap'].oil) === JSON.stringify({ 4: 55296 }));
   const probeKnock = (seed, seal, tool, knock) => {
     const st = createGameState(seed, 1);
     st.flags.tokenTaken = true;
     chooseSeal(st, seal);
+    if (knock === 'before') knockForWren(st, WREN_OIL_MAX);
     if (tool !== 'none') { chooseTool(st, tool); useTool(st, WREN_OIL_MAX); }
-    if (knock) knockForWren(st, WREN_OIL_MAX);
+    if (knock === 'after') knockForWren(st, WREN_OIL_MAX);
     return Object.fromEntries(ROUTE_DEFS.map((r) => [r.id, forecastRoute(st, r, true, st.startOil, WREN_OIL_MAX)]));
   };
   let knockWins = 0; let knockLoses = 0; let knockMaxDelta = -99;
@@ -562,7 +578,7 @@ for (const seal of SEAL_ORDER) {
     for (const seal of SEAL_ORDER) {
       for (const tool of ['none', ...TOOL_ORDER]) {
         const plain = probeKnock(seed, seal, tool, false);
-        const knocked = probeKnock(seed, seal, tool, true);
+        const knocked = probeKnock(seed, seal, tool, 'after');
         for (const route of DEPTH_ROUTES) {
           const delta = knocked[route] - plain[route];
           if (delta > 0) knockWins += 1;
@@ -575,17 +591,20 @@ for (const seal of SEAL_ORDER) {
   }
   check('knock wins somewhere and loses somewhere (no dominance)', knockWins > 0 && knockLoses > knockWins);
   check('knock best delta is exactly +1 pip', knockMaxDelta === 1);
-  const classicWinch = probeKnock(18436, 'bare', 'none', true).winch - probeKnock(18436, 'bare', 'none', false).winch;
-  const longWinch = probeKnock(18437, 'bare', 'none', true).winch - probeKnock(18437, 'bare', 'none', false).winch;
+  const classicWinch = probeKnock(18436, 'bare', 'none', 'after').winch - probeKnock(18436, 'bare', 'none', false).winch;
+  const longWinch = probeKnock(18437, 'bare', 'none', 'after').winch - probeKnock(18437, 'bare', 'none', false).winch;
+  check('forecast prices knock order: prism long before = after - 1, classic equal',
+    probeKnock(18437, 'bare', 'glass-prism', 'before').winch === probeKnock(18437, 'bare', 'glass-prism', 'after').winch - 1
+    && probeKnock(18436, 'bare', 'glass-prism', 'before').winch === probeKnock(18436, 'bare', 'glass-prism', 'after').winch);
   check('knock winch +1 classic, 0 long (cap bites)', classicWinch === 1 && longWinch === 0);
   // Guards: knock refused before token, twice, and after turning away.
   const early = createGameState(42, 1);
   check('knock refused before token', !knockForWren(early, WREN_OIL_MAX).ok);
-  const { state: knockedState } = playDepthOpening(42, 'bare', 'none', true);
+  const { state: knockedState } = playDepthOpening(42, 'bare', 'none', 'after');
   check('second knock refused', !knockForWren(knockedState, WREN_OIL_MAX).ok);
   const { state: lateKnock } = playDepthOpening(42, 'bare', 'none', false);
   check('knock refused after turning away from drawer', !knockForWren(lateKnock, WREN_OIL_MAX).ok);
-  const knockEscape = playDepthRoute(18436, 'bare', 'none', 'winch', true);
+  const knockEscape = playDepthRoute(18436, 'bare', 'none', 'winch', 'after');
   check('answered-knock feat from escape', depthFeatsFor(knockEscape).includes('answered-knock')
     && knockEscape.flags.escaped && knockEscape.wrenOil === 5);
 }
@@ -619,6 +638,10 @@ for (const seal of SEAL_ORDER) {
   check('bare winch stays the balanced best', bySeal.bare.winch === 4 && bySeal.iron.winch === 3 && bySeal.glass.winch === 3);
   check('prism nets +1 on pump (split -1, flare +2)', byTool['glass-prism'].pump === byTool.none.pump + 1);
   check('ember still owns keep routes over prism', byTool['ember-flask'].winch > byTool['glass-prism'].winch);
+  check('net owns dumped leap over bare hands, pays on pump',
+    byTool['key-net'].dumpLeap > byTool.none.dumpLeap && byTool['key-net'].pump < byTool.none.pump);
+  check('net leap route is catch-priced, heap-independent',
+    byTool['key-net'].leap === 4 && byTool.none.leap === 4);
   check('boots still own bare leap over prism', (() => {
     const st = createGameState(18436, 1); st.flags.tokenTaken = true;
     chooseSeal(st, 'glass'); chooseTool(st, 'iron-shod'); useTool(st, WREN_OIL_MAX);
@@ -697,6 +720,17 @@ for (const [seal, tool] of [['glass', 'none'], ['bare', 'glass-prism']]) {
   check('shod-leaper feat from free leap', depthFeatsFor(shodLeap).includes('shod-leaper'));
   const prismWinch = playDepthRoute(18436, 'bare', 'glass-prism', 'winch');
   check('prism-reader feat from lens read', depthFeatsFor(prismWinch).includes('prism-reader'));
+  const netLeap = playDepthRoute(18437, 'glass', 'key-net', 'leap', 'before');
+  check('key-caught feat from a real catch, no leap taken',
+    depthFeatsFor(netLeap).includes('key-caught') && netLeap.flags.keyCaught
+    && !netLeap.flags.leapt && netLeap.flags.escaped);
+  // Net rigged too late is refused: the key has already fallen.
+  const lateNet = createGameState(42, 1);
+  readChart(lateNet); tryDialSequence(lateNet, lateNet.config.symbolOrder); installCrank(lateNet);
+  rotateVault(lateNet, lateNet.config.chainDirection); takeDrawerLoot(lateNet);
+  chooseSeal(lateNet, 'bare'); chooseTool(lateNet, 'key-net');
+  while (((lateNet.orientation % 4) + 4) % 4 !== lateNet.config.scaleAt) rotateVault(lateNet, lateNet.config.chainDirection);
+  check('net refused after the key fell', !useTool(lateNet, WREN_OIL_MAX).ok && !lateNet.flags.keyCaught);
 }
 
 // 6. Every game source parses as an ES module; zero network references.
@@ -722,6 +756,6 @@ console.log(
   + `dump+pump ${routeStats.dumpPump.escaped} turns ${JSON.stringify(routeStats.dumpPump.rotations)}/oil ${JSON.stringify(routeStats.dumpPump.oil)}/${JSON.stringify(routeStats.dumpPump.tiers)}, `
   + `dump+winch ${routeStats.dumpWinch.escaped} turns ${JSON.stringify(routeStats.dumpWinch.rotations)}/oil ${JSON.stringify(routeStats.dumpWinch.oil)}/${JSON.stringify(routeStats.dumpWinch.tiers)}, `
   + `dump+leap ${routeStats.dumpLeap.escaped} turns ${JSON.stringify(routeStats.dumpLeap.rotations)}/oil ${JSON.stringify(routeStats.dumpLeap.oil)}/${JSON.stringify(routeStats.dumpLeap.tiers)}), `
-  + `depth 144 seal/tool/route/knock plans x ${SEEDED_ROOM_COUNT} escaped forecast-exact (knock flips pump -1/-2 vs winch +1/0 classic/long, no dominance), theme lock orders classic 27648 (4/3/2 turns) + long 27648 (5/4/3, lens wall before scale, +1 start pip), BFS minimums per order, ${parsed} modules parsed, failures=${failures}`,
+  + `depth 180 seal/tool/route/knock plans (270 cells with both knock orders) x ${SEEDED_ROOM_COUNT} = 14929920 escaped forecast-exact (knock flips pump -1/-2 vs winch +1/0 classic/long, knock-before-prism -1 long priced exact, key net catches mid-fall, no dominance), theme lock orders classic 27648 (4/3/2 turns) + long 27648 (5/4/3, lens wall before scale, +1 start pip), BFS minimums per order, ${parsed} modules parsed, failures=${failures}`,
 );
 process.exitCode = failures === 0 ? 0 : 1;

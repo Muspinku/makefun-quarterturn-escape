@@ -19,13 +19,19 @@
 //    scale decision, and it cannot be unsealed.
 //
 // 2. ONE TOOL — active inventory with a real trade-off. The drawer
-//    holds three tools and hands over exactly one; the other two are
+//    holds four tools and hands over exactly one; the other three are
 //    lost for the run. EMBER FLASK pours +2 pips back but melts the
 //    sand cushion wherever it was heaped. IRON-SHOD BOOTS make the
 //    leap free but weigh on the beam and the winch (−1 pump, −1
 //    haul). GLASS PRISM splits the lamp (−1 now) so the lens reads
-//    on any wall with no grit burn. Carrying a tool unspent to a
-//    bright escape is its own feat, so "use it" is never automatic.
+//    on any wall with no grit burn. KEY NET (R8) rigs under the key
+//    ledge and catches the brass key on its FIRST fall — no leap, no
+//    second fall, the key is simply yours at the scale wall — but
+//    the catch sloshes −1 pip and its frame chokes the pump (−1).
+//    It owns the rooms where the leap lands bare (glass, dumped,
+//    knock-scattered, counter-heaped) and pays on every pump/winch
+//    route. Carrying a tool unspent to a bright escape is its own
+//    feat, so "use it" is never automatic.
 //
 // 3. LEGACY — meta between runs with permanent consequences. How
 //    bright Wren's lamp was when you climbed out changes the next
@@ -51,6 +57,11 @@
 //    spent first wastes the pour against the cap. No route family
 //    wants the knock always; keep-oil routes want it, pump routes
 //    refuse it — a second commitment axis, priced in her light.
+//    R8: the ORDER you knock in is recorded (knockBeforeTool) and
+//    the forecast replays that exact order, so knocking before the
+//    prism splits (her pour hits the cap, one pip poorer in long
+//    rooms) is priced on the rail exactly as the lamp will pay it —
+//    no canonical timing the player can accidentally break.
 //
 // Everything here is pure logic over the state object: no DOM, no
 // network, no randomness. tools/simulate.mjs plays every seal × tool
@@ -141,9 +152,24 @@ export const TOOL_DEFS = {
     lensClean: true,
     oilCost: 1,
   },
+  'key-net': {
+    id: 'key-net',
+    name: 'KEY NET',
+    short: 'NET',
+    promise: 'catches the key mid-fall',
+    price: 'catch −1 · pump −1 · no leap',
+    oilGain: 0,
+    meltsCushion: false,
+    freeLeap: false,
+    pumpDelta: -1,
+    winchStrain: 0,
+    lensClean: false,
+    oilCost: 0,
+    catchCost: 1,
+  },
 };
 
-export const TOOL_ORDER = ['ember-flask', 'iron-shod', 'glass-prism'];
+export const TOOL_ORDER = ['ember-flask', 'iron-shod', 'glass-prism', 'key-net'];
 
 // Legacy tiers, keyed by the oil Wren had left at the last escape.
 // `sealLocked` is a permanent, visible consequence: the cracked glass
@@ -230,6 +256,7 @@ export function depthFlags(state) {
       knocked: false,
       knockShutter: false,
       knockWindowClosed: false,
+      knockBeforeTool: false,
       legacyId: 'first-vault',
     };
   }
@@ -289,7 +316,7 @@ export function chooseTool(state, toolId) {
   const def = TOOL_DEFS[toolId];
   return {
     ok: true,
-    message: `${def.name} taken — ${def.promise}, but ${def.price}. The other two tools stay in the dark.`,
+    message: `${def.name} taken — ${def.promise}, but ${def.price}. The other three tools stay in the dark.`,
   };
 }
 
@@ -302,10 +329,11 @@ export function useTool(state, oilMax) {
   if (d.toolUsed) return { ok: false, message: `The ${TOOL_DEFS[d.tool].name} is spent.` };
   if (f.escaped) return { ok: false, message: 'You are already out. Wren is holding the lamp herself now.' };
   const def = TOOL_DEFS[d.tool];
-  // Use windows are part of the price: ember and boots commit before
-  // the scale is weighed (the flask pours into the counterweight, the
-  // boots stand on the beam), the prism before the lens is read.
-  if ((def.id === 'ember-flask' || def.id === 'iron-shod') && (f.scaleOpen || f.keyStage > 0)) {
+  // Use windows are part of the price: ember, boots and the net commit
+  // before the scale is weighed (the flask pours into the
+  // counterweight, the boots stand on the beam, the net must be rigged
+  // before the key falls), the prism before the lens is read.
+  if ((def.id === 'ember-flask' || def.id === 'iron-shod' || def.id === 'key-net') && (f.scaleOpen || f.keyStage > 0)) {
     return { ok: false, message: `Too late: the ${def.name} had to commit before the scale was weighed.` };
   }
   if (def.id === 'glass-prism' && f.lensRead) {
@@ -337,7 +365,9 @@ export function useTool(state, oilMax) {
   return {
     ok: true,
     gained: 0,
-    message: 'Iron-shod boots on. The leap will cost nothing — the beam and the winch will feel the weight.',
+    message: def.id === 'key-net'
+      ? 'Key net rigged under the ledge. When the brass key falls, the net catches it mid-fall — catch −1 pip, no leap, no second fall. Its frame chokes the pump −1.'
+      : 'Iron-shod boots on. The leap will cost nothing — the beam and the winch will feel the weight.',
   };
 }
 
@@ -361,6 +391,10 @@ export function knockForWren(state, oilMax) {
   if (f.escaped) return { ok: false, message: 'You are already out. Knock on her shoulder instead.' };
   d.knocked = true;
   d.knockShutter = true;
+  // Record the order actually played: knocking before the tool is
+  // spent pours into a fuller lamp (the cap can waste a pip the
+  // prism-first order saves). The forecast replays THIS order.
+  d.knockBeforeTool = !d.toolUsed;
   const before = state.wrenOil;
   state.wrenOil = Math.min(oilMax, state.wrenOil + 2);
   const gained = state.wrenOil - before;
@@ -392,10 +426,17 @@ export function closeKnockWindow(state) {
 export function sealPumpDelta(state) {
   const seal = sealDef(state);
   const d = depthFlags(state);
-  const boots = d.toolArmed && d.tool === 'iron-shod' ? TOOL_DEFS['iron-shod'].pumpDelta : 0;
+  const armed = d.toolArmed && (d.tool === 'iron-shod' || d.tool === 'key-net')
+    ? TOOL_DEFS[d.tool].pumpDelta : 0;
   const ember = d.toolUsed && d.tool === 'ember-flask' ? TOOL_DEFS['ember-flask'].pumpDelta : 0;
   const knock = d.knocked ? -2 : 0; // she already poured that oil back
-  return (seal ? seal.pumpDelta : 0) + boots + ember + knock;
+  return (seal ? seal.pumpDelta : 0) + armed + ember + knock;
+}
+
+// The net is rigged and waiting for the key's first fall.
+export function netArmed(state) {
+  const d = depthFlags(state);
+  return Boolean(d.toolArmed && d.tool === 'key-net');
 }
 
 // Cushion truth, in order: melted sand never cushions; iron packs the
@@ -465,19 +506,29 @@ export const ROUTE_DEFS = [
 export function forecastRoute(state, route, heapCushioned, startOil, oilMax) {
   const seal = sealDef(state);
   const tool = toolDef(state);
+  const d = depthFlags(state);
   const cap = (oil) => Math.max(0, Math.min(oilMax, oil));
-  // Canonical timing, mirroring the puzzles step for step so the oil
-  // cap bites in the forecast exactly where it bites in the lamp:
-  // turn 1 opens the drawer, seal + tool commit, turn 2 reaches the
-  // scale (glass cracks here), sand may dump, the token is weighed.
+  // Exact timing, mirroring the puzzles step for step so the oil cap
+  // bites in the forecast exactly where it bites in the lamp: turn 1
+  // opens the drawer, seal + tool + knock commit IN THE ORDER THE
+  // PLAYER ACTUALLY PLAYED THEM (knockBeforeTool, recorded at the
+  // knock; a tool not yet spent is priced as spent after a knock
+  // already made, which is the only order still available), turn 2
+  // reaches the scale (glass cracks, the net catches here), sand may
+  // dump, the token is weighed. Knock-before-prism in a long room
+  // forecasts one pip poorer than prism-before-knock — as played.
   let oil = cap(startOil - 1);
-  if (tool && tool.id === 'ember-flask') oil = cap(oil + tool.oilGain);
-  if (tool && tool.id === 'glass-prism') oil = cap(oil - (legacyDef(state).prismFree ? 0 : tool.oilCost));
-  // The knock, canonically at the drawer after the tool commits:
-  // +2 poured back (the cap bites in long-order / ember-gift rooms),
-  // then the shutter makes the next turn dim double.
-  const knocked = depthFlags(state).knocked;
-  if (knocked) oil = cap(oil + 2);
+  const knocked = d.knocked;
+  const toolOil = (o) => {
+    if (tool && tool.id === 'ember-flask') return cap(o + tool.oilGain);
+    if (tool && tool.id === 'glass-prism') return cap(o - (legacyDef(state).prismFree ? 0 : tool.oilCost));
+    return o;
+  };
+  if (knocked && d.knockBeforeTool) oil = toolOil(cap(oil + 2));
+  else {
+    oil = toolOil(oil);
+    if (knocked) oil = cap(oil + 2);
+  }
   // Long lock order: the lens wall stands before the scale wall, so the
   // chain turns one extra time to reach the scale (the theme's +1 start
   // pip is already inside startOil, paying for exactly this turn).
@@ -485,10 +536,15 @@ export function forecastRoute(state, route, heapCushioned, startOil, oilMax) {
   if (knocked) oil = cap(oil - 1); // shutter: first turn after the knock dims double
   oil = cap(oil - 1);
   if (seal && seal.crackFlicker && !legacyDef(state).crackWaived) oil = cap(oil - seal.crackFlicker);
+  // The key's first fall lands in the rigged net on this same turn:
+  // catch −1, key in hand, no leap and no second fall on any route.
+  const netCatches = Boolean(tool && tool.id === 'key-net');
+  if (netCatches) oil = cap(oil - tool.catchCost);
   if (route.dumped) oil = cap(oil - 1);
   const bootsArmed = Boolean(tool && tool.id === 'iron-shod');
   if (route.kind === 'pump') {
-    const pumpGain = Math.max(0, 2 + (route.dumped ? 2 : 0) + (seal ? seal.pumpDelta : 0) + (bootsArmed ? tool.pumpDelta : 0) + (tool && tool.id === 'ember-flask' ? tool.pumpDelta : 0) + (knocked ? -2 : 0));
+    const toolPump = tool && tool.id !== 'glass-prism' ? tool.pumpDelta : 0;
+    const pumpGain = Math.max(0, 2 + (route.dumped ? 2 : 0) + (seal ? seal.pumpDelta : 0) + toolPump + (knocked ? -2 : 0));
     oil = cap(oil + pumpGain);
     oil = cap(oil - 1); // turn 3 lens wall
     if (tool && tool.id === 'glass-prism') oil = cap(oil + 2); // prism flare on the read: split −1, flare +2, net +1
@@ -504,7 +560,7 @@ export function forecastRoute(state, route, heapCushioned, startOil, oilMax) {
     const clean = (seal && seal.lensClean) || (tool && tool.id === 'glass-prism');
     if (route.dumped && !clean) oil = cap(oil - 1);
     if (tool && tool.id === 'glass-prism') oil = cap(oil + 2); // flare before the leap
-    if (!bootsArmed) {
+    if (!bootsArmed && !netCatches) {
       const heap = route.dumped ? false : heapCushioned;
       const melted = Boolean(tool && tool.id === 'ember-flask');
       let cushioned;
@@ -540,7 +596,8 @@ export function tierName(oil) {
 export function forecastLine(state, heapCushioned, startOil, oilMax) {
   const table = forecastTable(state, heapCushioned, startOil, oilMax);
   const best = (kind) => Math.max(...table.filter((r) => ROUTE_DEFS.find((d) => d.id === r.route).kind === kind).map((r) => r.oil));
-  return `PUMP ${best('pump')} ${tierName(best('pump'))} · WINCH ${best('winch')} · LEAP ${best('leap')}`;
+  const fast = toolDef(state) && toolDef(state).id === 'key-net' ? 'CAUGHT' : 'LEAP';
+  return `PUMP ${best('pump')} ${tierName(best('pump'))} · WINCH ${best('winch')} · ${fast} ${best('leap')}`;
 }
 
 // ---- Depth feats: six more ways the vault remembers you --------------
@@ -554,6 +611,7 @@ export const DEPTH_FEAT_DEFS = [
   { id: 'shod-leaper', chip: 'SHOD LEAP', hint: 'leap free in iron-shod boots' },
   { id: 'long-order', chip: 'LONG ORDER', hint: 'escape a long-order theme' },
   { id: 'answered-knock', chip: 'KNOCKED', hint: 'escape after Wren answered' },
+  { id: 'key-caught', chip: 'NETTED', hint: 'catch the key mid-fall' },
 ];
 
 export function depthFeatsFor(state) {
@@ -568,20 +626,23 @@ export function depthFeatsFor(state) {
   if (f.leapt && d.toolArmed && d.tool === 'iron-shod') earned.push('shod-leaper');
   if (f.escaped && state.config.theme.order === 'long') earned.push('long-order');
   if (f.escaped && d.knocked) earned.push('answered-knock');
+  if (f.keyCaught) earned.push('key-caught');
   return earned;
 }
 
 // Emergent story clause: seal + tool + legacy in the run's own words.
 export function depthStoryClause(state) {
+  const f = state.flags;
   const d = depthFlags(state);
   const parts = [];
   if (d.seal === 'iron') parts.push('iron sealed first, sand packed soft');
   if (d.seal === 'glass') parts.push(d.sealCracked ? 'glass sealed first, cracked on the turn' : 'glass sealed first, still whole');
   if (d.seal === 'bare') parts.push('no seal taken');
-  if (d.tool && d.toolUsed) parts.push(`${TOOL_DEFS[d.tool].short.toLowerCase()} spent`);
+  if (d.tool && d.toolUsed && d.tool !== 'key-net') parts.push(`${TOOL_DEFS[d.tool].short.toLowerCase()} spent`);
   if (d.tool && !d.toolUsed) parts.push(`${TOOL_DEFS[d.tool].short.toLowerCase()} carried out unspent`);
   if (d.cushionMelted) parts.push('the cushion melted');
   if (d.knocked) parts.push('she answered the knock');
+  if (f.keyCaught) parts.push('the net caught the key mid-fall');
   return parts.join(' · ');
 }
 
@@ -595,7 +656,7 @@ export function depthObjective(state) {
       : 'Objective: seal IRON (soft leap), GLASS (blazing pump) or BARE — and take ONE tool. No unmaking.';
   }
   if (!d.seal) return 'Objective: choose the seal — IRON, GLASS, or refuse both — before the scale.';
-  if (!d.tool) return 'Objective: take ONE tool (EMBER, SHOD, PRISM); the other two are lost.';
+  if (!d.tool) return 'Objective: take ONE tool (EMBER, SHOD, PRISM, NET); the other three are lost.';
   if (knockAvailable(state)) return 'Objective: KNOCK? She answers +2, pump −2, next turn dims double — or turn to the scale.';
   return null;
 }
@@ -622,7 +683,7 @@ export function depthButtons() {
       kind: 'tool',
       key: toolId,
       label: TOOL_DEFS[toolId].short,
-      rect: { x: DEPTH_RAIL.x + 6 + i * 88, y: DEPTH_RAIL.y + 70, w: 82, h: 38 },
+      rect: { x: DEPTH_RAIL.x + 6 + i * 66, y: DEPTH_RAIL.y + 70, w: 60, h: 38 },
     });
   });
   return buttons;
@@ -635,7 +696,9 @@ export function depthInvariants(state, oilMax) {
   if (state.wrenOil < 0 || state.wrenOil > oilMax) problems.push(`oil out of range ${state.wrenOil}`);
   if (d.seal && !SEAL_DEFS[d.seal]) problems.push(`unknown seal ${d.seal}`);
   if (d.tool && !TOOL_DEFS[d.tool]) problems.push(`unknown tool ${d.tool}`);
-  if (d.toolArmed && d.tool !== 'iron-shod') problems.push('boots armed without boots');
+  if (d.toolArmed && d.tool !== 'iron-shod' && d.tool !== 'key-net') problems.push('tool armed without boots or net');
+  if (state.flags.keyCaught && !(d.tool === 'key-net' && d.toolArmed)) problems.push('key caught without a rigged net');
+  if (d.knockBeforeTool && !d.knocked) problems.push('knock order recorded without a knock');
   if (d.cushionMelted && !(d.toolUsed && d.tool === 'ember-flask')) problems.push('cushion melted without ember');
   if (sealLocked(state, d.seal)) problems.push('locked seal was chosen');
   if (d.knockShutter && !d.knocked) problems.push('shutter pending without a knock');

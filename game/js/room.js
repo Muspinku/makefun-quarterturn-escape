@@ -85,7 +85,7 @@ export function roomHotspots(state) {
     { id: 'crank', label: state.flags.crankInstalled ? 'Crank ring — turn the vault' : 'Great ring — square socket', rect: FURNITURE.crankRing },
     { id: 'drawer', label: state.flags.drawerOpen ? 'Gravity drawer — token + Wren\'s note' : 'Desk drawer — its wall must become the floor', rect: FURNITURE.drawer },
     { id: 'scale', label: state.flags.scaleOpen ? (state.flags.oilRoute === 'pump' ? 'Scale — oil pumped to Wren' : 'Scale — oil kept: lens + winch charged') : 'Counterweight scale — weigh upside-down, route the oil', rect: FURNITURE.scale },
-    { id: 'sand', label: state.flags.sandDumped ? 'Sand spent — flicker paid, pump +4, ledge bare, lens grit' : 'Sand ballast — cushion, or dump it for a blazing pump', rect: FURNITURE.sandTank },
+    { id: 'sand', label: state.flags.sandDumped ? 'Sand spent — flicker paid, pump repriced on the rail (net +1), ledge bare, lens grit' : 'Sand ballast — cushion, or dump it (net +1 pump) and lose the cushion', rect: FURNITURE.sandTank },
     { id: 'door', label: state.flags.doorOpen ? 'Open door — ESCAPE' : state.flags.winchCharged ? 'Door — winch charged: hauls open sideways' : 'Ceiling door — opens only upside-down', rect: FURNITURE.door },
     { id: 'keypad', label: 'Door keypad — four digits', rect: FURNITURE.keypad },
     { id: 'shelf', label: 'Shelf of bottles and ledgers', rect: FURNITURE.shelf },

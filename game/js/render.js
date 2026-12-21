@@ -207,14 +207,14 @@ function drawDepthRail(ctx, state, meta) {
   ctx.textAlign = 'left';
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 15px Georgia, serif';
-  ctx.fillText('SEALS · ONE TOOL', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + 21);
+  ctx.fillText('SEALS · ONE OF 4', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + 21);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#ffb27a';
   ctx.font = 'bold 12px Georgia, serif';
   ctx.fillText(legacy.name, DEPTH_RAIL.x + DEPTH_RAIL.w - 8, DEPTH_RAIL.y + 21);
   ctx.textAlign = 'center';
   const sealSub = { iron: 'soft leap', glass: 'pump +2', bare: 'old prices' };
-  const toolSub = { 'ember-flask': '+2 · pump −3', 'iron-shod': 'free leap', 'glass-prism': 'flare +2' };
+  const toolSub = { 'ember-flask': '+2 pips', 'iron-shod': 'free leap', 'glass-prism': 'flare +2', 'key-net': 'catch −1' };
   for (const btn of depthButtons()) {
     const isSeal = btn.kind === 'seal';
     const chosen = isSeal ? d.seal === btn.key : d.tool === btn.key;
@@ -226,13 +226,13 @@ function drawDepthRail(ctx, state, meta) {
     ctx.lineWidth = chosen ? 2.5 : 1.5;
     roundRect(ctx, btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h, 8); ctx.fill(); ctx.stroke();
     ctx.fillStyle = chosen ? '#ffe9a8' : locked ? '#ffb4a2' : lost ? '#7d969d' : INK;
-    ctx.font = 'bold 15px Georgia, serif';
+    ctx.font = `bold ${isSeal ? 15 : 12.5}px Georgia, serif`;
     ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + 17);
-    ctx.font = 'italic 12px Georgia, serif';
+    ctx.font = `italic ${isSeal ? 12 : 11.5}px Georgia, serif`;
     ctx.fillStyle = chosen ? '#f4ead5' : MIST;
     const sub = locked ? 'LOCKED'
       : spent ? (d.toolArmed ? 'ARMED' : 'SPENT')
-      : chosen && !isSeal ? 'click: use it'
+      : chosen && !isSeal ? 'use it ▸'
       : isSeal ? sealSub[btn.key] : toolSub[btn.key];
     ctx.fillText(sub, btn.rect.x + btn.rect.w / 2, btn.rect.y + 32);
   }
@@ -270,7 +270,7 @@ function drawLeftPanel(ctx, state, meta) {
   const rows = [
     ['1 · SYMBOL DIAL SAFE', f.safeOpen, f.safeOpen ? 'crank handle won' : 'chart order turns it'],
     ['2 · GRAVITY DRAWER', f.drawerOpen && f.tokenTaken, f.tokenTaken ? 'iron token + Wren\'s note' : 'turn to the drawer wall'],
-    ['3 · COUNTERWEIGHT SCALE', f.scaleOpen, f.scaleOpen ? (f.oilRoute === 'pump' ? (f.sandDumped ? 'sand spent, lamp BLAZING' : 'oil pumped back to Wren') : 'oil KEPT — lens+winch charged') : f.sandDumped ? 'sand dumped — flicker paid, pump +4 blazing' : 'sand decision, then route the oil'],
+    ['3 · COUNTERWEIGHT SCALE', f.scaleOpen, f.scaleOpen ? (f.oilRoute === 'pump' ? (f.sandDumped ? 'sand spent, lamp BLAZING' : 'oil pumped back to Wren') : 'oil KEPT — lens+winch charged') : f.sandDumped ? `sand dumped — pump +${pumpPips(state)} gross, net +1` : 'sand decision, then route the oil'],
     ['4 · LENS + KEYPAD', f.keypadOk, f.keypadOk ? 'bolt released' : f.lensCharged ? 'charged lens reads any wall' : 'lens reads the code'],
     ['5 · CEILING DOOR', f.doorOpen, f.doorOpen ? 'open — climb out' : f.winchCharged ? 'winch hauls it sideways' : 'brass key, upside-down'],
   ];
@@ -411,13 +411,15 @@ function drawRightPanel(ctx, state, view, meta) {
   ctx.font = 'bold 15.5px Georgia, serif';
   wrapText(ctx, routeLabel(state), 918, 432, 326, 18, 1);
   ctx.fillStyle = MIST; ctx.font = '14.5px Georgia, serif';
-  const sandLine = state.flags.keyTaken
+  const sandLine = state.flags.keyCaught
+    ? 'Net caught the key mid-fall (−1). No leap, no second fall.'
+    : state.flags.keyTaken
     ? (state.flags.leapt ? 'You leapt for the key. The oil remembers.' : 'Key in hand — no leap needed.')
     : state.flags.sandDumped
-      ? 'Sand spent: flicker −1 paid, pump +4, leap bare −2, grit −1.'
+      ? `Sand spent: flicker paid, pump displaces +${pumpPips(state)} (net +1), leap bare −2.`
       : state.flags.keyStage === 1
         ? `Key on ledge: LEAP −${leapOilCost(state)} pip${leapOilCost(state) === 1 ? '' : 's'}${sandCushioned(state) ? ' (sand cushion)' : ' (bare iron)'} · or dump sand`
-        : 'Sand: cushion the leap, or dump it for a blazing pump.';
+        : 'Sand: cushion the leap, or dump it (net +1 pump).';
   wrapText(ctx, sandLine, 918, 452, 326, 17, 1);
   // The answering knock: one wide button under Wren's lamp, its whole
   // price on its face. Gold while the window stands open at the
@@ -458,8 +460,15 @@ function drawRightPanel(ctx, state, view, meta) {
     ...FEAT_DEFS.filter((feat) => earnedEver.has(feat.id)).map((feat) => feat.chip),
     ...DEPTH_FEAT_DEFS.filter((feat) => depthEver.has(feat.id)).map((feat) => feat.chip),
   ];
-  ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 14.5px Georgia, serif';
-  wrapText(ctx, earnedChips.length ? earnedChips.join(' · ') : 'no feats yet — the vault is watching', 918, 606, 326, 17, 1);
+  ctx.fillStyle = '#ffe9a8';
+  const chipsLine = earnedChips.length ? earnedChips.join(' · ') : 'no feats yet — the vault is watching';
+  let chipSize = 14.5;
+  ctx.font = `bold ${chipSize}px Georgia, serif`;
+  while (ctx.measureText(chipsLine).width > 326 && chipSize > 11) {
+    chipSize -= 0.5;
+    ctx.font = `bold ${chipSize}px Georgia, serif`;
+  }
+  ctx.fillText(chipsLine, 918, 606);
   ctx.fillStyle = GOLD; ctx.font = 'bold 14px Georgia, serif';
   ctx.fillText(`${SEEDED_ROOM_COUNT.toLocaleString('en-US')} rooms · 12 × 24 × 8 × 4 × 2 × 3, every factor real`, 918, 624);
 }
@@ -709,7 +718,7 @@ function drawSandTank(ctx, state, view) {
     ctx.moveTo(t.x + t.w / 2 + 9, t.y + 14); ctx.lineTo(t.x + t.w / 2 - 9, t.y + 30);
     ctx.stroke();
     uprightLabel(ctx, view, t.x + t.w / 2, t.y + t.h - 8,
-      'FLICKER PAID · PUMP +4', { size: 10.5, color: '#ffb27a', minor: true });
+      `FLICKER PAID · PUMP +${pumpPips(state)} NET +1`, { size: 10.5, color: '#ffb27a', minor: true });
     return;
   }
   // the heap: side follows the last turn's direction, over a sand level
@@ -728,7 +737,7 @@ function drawSandTank(ctx, state, view) {
     ctx.fill();
   }
   uprightLabel(ctx, view, t.x + t.w / 2, t.y + t.h - 8,
-    state.sandSide === 0 ? 'SAND · DUMP?' : sandCushioned(state) ? 'SAND · LEAP −1' : 'SAND · LEAP −2',
+    state.flags.keyCaught ? 'SAND · KEY CAUGHT' : state.sandSide === 0 ? 'SAND · DUMP?' : sandCushioned(state) ? 'SAND · LEAP −1' : 'SAND · LEAP −2',
     { size: 10.5, color: sandCushioned(state) ? '#9fe8b8' : '#ffb27a' });
 }
 
@@ -1446,6 +1455,75 @@ function drawVault(ctx, state, view, meta) {
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#ffe9a8';
     ctx.fillText(keyLabel, labelX, k.y + (onLedge ? 97 : 87));
+    ctx.textAlign = 'left';
+  }
+  // THE KEY NET, caught: the first fall ends in a rope hammock centre
+  // frame — key hero-sized in the mesh, streaks still on it, its price
+  // written under it. The leap that never had to happen, in one frame.
+  if (state.flags.keyCaught && view.keyEntity) {
+    const k = view.keyEntity;
+    const pulse = 0.8 + Math.sin(view.time * 0.006) * 0.2;
+    for (const [dx, len, w] of [[-68, 128, 9], [-36, 172, 12], [0, 196, 14], [36, 172, 12], [68, 128, 9]]) {
+      const topY = Math.max(ROOM.y + 8, k.y - 40 - len);
+      const botY = k.y - 34;
+      ctx.fillStyle = `rgba(255,233,168,${0.92 * pulse})`;
+      ctx.beginPath();
+      ctx.moveTo(k.x + dx - 1.5, topY);
+      ctx.lineTo(k.x + dx + 1.5, topY);
+      ctx.lineTo(k.x + dx + w / 2, botY);
+      ctx.lineTo(k.x + dx - w / 2, botY);
+      ctx.closePath(); ctx.fill();
+    }
+    const halo = ctx.createRadialGradient(k.x, k.y, 6, k.x, k.y, 116);
+    halo.addColorStop(0, `rgba(255,240,196,${0.55 * pulse})`);
+    halo.addColorStop(1, 'rgba(255,217,138,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(k.x, k.y, 116, 0, Math.PI * 2); ctx.fill();
+    // hammock: two anchor ropes, sagging rim, diamond mesh
+    ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(k.x - 132, k.y - 58); ctx.lineTo(k.x - 104, k.y + 34);
+    ctx.moveTo(k.x + 132, k.y - 58); ctx.lineTo(k.x + 104, k.y + 34);
+    ctx.stroke();
+    ctx.fillStyle = GOLD;
+    for (const ax of [k.x - 132, k.x + 132]) { ctx.beginPath(); ctx.arc(ax, k.y - 58, 6, 0, Math.PI * 2); ctx.fill(); }
+    ctx.strokeStyle = 'rgba(159,232,184,0.95)'; ctx.lineWidth = 2.8;
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      const mx = k.x - 104 + t * 208;
+      const sag = Math.sin(t * Math.PI) * 30;
+      ctx.beginPath();
+      ctx.moveTo(mx, k.y + 34 + sag * 0.25);
+      ctx.quadraticCurveTo(k.x, k.y + 96, k.x + 104 - t * 208, k.y + 34 + sag * 0.25);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 5; i++) {
+      const yy = k.y + 44 + i * 11;
+      const half = 104 - i * 13;
+      ctx.beginPath();
+      ctx.moveTo(k.x - half, yy - 8);
+      ctx.quadraticCurveTo(k.x, yy + 16, k.x + half, yy - 8);
+      ctx.stroke();
+    }
+    ctx.save();
+    ctx.translate(k.x, k.y);
+    ctx.rotate(-0.55);
+    ctx.shadowColor = 'rgba(6,18,22,0.85)';
+    ctx.shadowBlur = 14;
+    drawItemIcon(ctx, 'brass-key', 0, 0, 176 * (view.keyScale || 1));
+    ctx.shadowBlur = 0;
+    drawItemIcon(ctx, 'brass-key', 0, 0, 176 * (view.keyScale || 1));
+    ctx.restore();
+    const netLabel = 'CAUGHT MID-FALL −1 · NO LEAP NEEDED';
+    ctx.font = 'bold 16px Georgia, serif'; ctx.textAlign = 'center';
+    const labelW = ctx.measureText(netLabel).width + 30;
+    const labelX = Math.min(ROOM.x + ROOM.size - labelW / 2 - 6, Math.max(ROOM.x + labelW / 2 + 6, k.x + 44));
+    ctx.fillStyle = 'rgba(7,24,30,0.88)';
+    ctx.strokeStyle = '#9fe8b8'; ctx.lineWidth = 2.2;
+    roundRect(ctx, labelX - labelW / 2, k.y + 104, labelW, 32, 10);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#c9f5d8';
+    ctx.fillText(netLabel, labelX, k.y + 125);
     ctx.textAlign = 'left';
   }
   ctx.restore();

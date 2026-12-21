@@ -3,7 +3,7 @@
 // HUD, then the room itself with the mouse rotated back into room space.
 import { ROOM, roomHotspots, screenToRoom, pointInRect } from './room.js';
 import { DIAL_PANEL, KEYPAD_PANEL, SCALE_PANEL, dialSymbolButtons, keypadButtons, scaleNotchButtons, scaleRouteButtons, scaleSandButton, panelCloseRect } from './locks.js';
-import { leapOilCost, sandCushioned } from './state.js';
+import { leapOilCost, sandCushioned, pumpPips } from './state.js';
 import { inventorySlotRect } from './inventory.js';
 import { UI_BUTTONS } from './render.js';
 import { depthButtons, SEAL_DEFS, TOOL_DEFS, depthFlags, knockAvailable } from './depth.js';
@@ -35,8 +35,8 @@ export function pickAt(state, view, px, py) {
       return {
         id: 'sand-dump',
         label: state.flags.sandDumped
-          ? 'Sand already spent — flicker paid, pump +4, ledge bare, lens grit'
-          : 'Dump the sand: flicker −1 now, pump +4 blazing, cushion gone, grit −1',
+          ? `Sand already spent — flicker paid, pump displaces +${pumpPips(state)} gross (net +1), ledge bare, lens grit`
+          : `Dump the sand: flicker −1 now, pump displaces +${pumpPips(state) + 2} gross (net +1), cushion gone, grit −1`,
       };
     }
     for (const btn of scaleNotchButtons()) {
@@ -76,7 +76,7 @@ export function pickAt(state, view, px, py) {
       label: d.knocked
         ? 'She answered: +2 poured, pump −2, cushion scattered'
         : knockAvailable(state)
-          ? 'KNOCK: Wren answers +2 now — pump −2, next turn dims double, cushion scattered'
+          ? 'KNOCK: Wren answers +2 now — pump −2, next turn dims double, cushion scattered (order vs tool priced exact)'
           : 'Knock at the drawer, before you turn away — she answers +2, pump −2',
     };
   }
