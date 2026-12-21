@@ -2,10 +2,14 @@
 // the rotating teal-and-brass vault, the upright HUD that never turns with
 // it, the inventory bar, lock panels, loose objects raining sideways, dust,
 // lamp swing and particles. Screenshot-first: dense, readable, no empty air.
-import { ROOM, ROOM_CENTER, FURNITURE, clueSpotPoint, roomHotspots } from './room.js';
-import { INVENTORY_BAR, inventorySlotRect, drawItemIcon, itemName, ITEM_DEFS } from './inventory.js';
-import { drawDialPanel, drawKeypadPanel, drawDialSymbol, roundRect } from './locks.js';
-import { locksOpened, objectiveFor, elapsedSeconds, formatClock, hasItem } from './state.js';
+import { ROOM, ROOM_CENTER, FURNITURE, clueSpotPoint, roomHotspots, roomToScreen } from './room.js';
+import { INVENTORY_BAR, INVENTORY_SLOTS, inventorySlotRect, drawItemIcon, itemName, ITEM_DEFS } from './inventory.js';
+import { drawDialPanel, drawKeypadPanel, drawScalePanel, drawDialSymbol, roundRect } from './locks.js';
+import {
+  locksOpened, objectiveFor, elapsedSeconds, formatClock, wrenLine,
+  endingLine, storyLine, leapOilCost, sandCushioned, routeLabel,
+  featsFor, FEAT_DEFS, pumpPips,
+} from './state.js';
 import { SYMBOL_NAMES, SEEDED_ROOM_COUNT } from './seed.js';
 
 export const UI_BUTTONS = {
@@ -33,6 +37,90 @@ function panelBox(ctx, x, y, w, h) {
   for (const [rx, ry] of [[x + 12, y + 12], [x + w - 12, y + 12], [x + 12, y + h - 12], [x + w - 12, y + h - 12]]) {
     ctx.beginPath(); ctx.arc(rx, ry, 3.4, 0, Math.PI * 2); ctx.fill();
   }
+}
+
+// Room-space text that stays upright and readable however the vault has
+// turned: the furniture rotates, the words do not. Labels are queued in
+// room space during the vault draw, then flushed in screen space clamped
+// inside the room frame — so a label can never clip off an edge, hide
+// behind loose objects, or render upside-down. Ever.
+let labelQueue = null;
+function uprightLabel(ctx, view, x, y, text, { size = 14, color = INK, pill = true } = {}) {
+  if (labelQueue) {
+    labelQueue.push({ x, y, text, size, color, pill });
+    return;
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-view.angle);
+  ctx.font = `bold ${size}px Georgia, serif`;
+  ctx.textAlign = 'center';
+  if (pill) {
+    const w = ctx.measureText(text).width + 22;
+    ctx.fillStyle = 'rgba(7,24,30,0.82)';
+    ctx.strokeStyle = 'rgba(233,196,106,0.75)';
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, -w / 2, -size - 5, w, size + 13, 8);
+    ctx.fill(); ctx.stroke();
+  }
+  ctx.fillStyle = color;
+  ctx.fillText(text, 0, 2);
+  ctx.restore();
+  ctx.textAlign = 'left';
+}
+
+function flushLabels(ctx, view) {
+  const queue = labelQueue ?? [];
+  labelQueue = null;
+  // place every label first, clamped inside the room, then push apart
+  // any that collide — no label may clip an edge or sit on another
+  const placed = queue.map((label) => {
+    const pos = roomToScreen(label.x, label.y, view.angle);
+    ctx.font = `bold ${label.size}px Georgia, serif`;
+    const w = ctx.measureText(label.text).width + 22;
+    const h = label.size + 13;
+    return {
+      ...label, w, h,
+      x: Math.min(ROOM.x + ROOM.size - w / 2 - 5, Math.max(ROOM.x + w / 2 + 5, pos.x)),
+      y: Math.min(ROOM.y + ROOM.size - 8, Math.max(ROOM.y + label.size + 10, pos.y)),
+    };
+  });
+  for (let pass = 0; pass < 24; pass++) {
+    let moved = false;
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        const a = placed[i];
+        const b = placed[j];
+        const overlapX = (a.w + b.w) / 2 + 4 - Math.abs(a.x - b.x);
+        const overlapY = (a.h + b.h) / 2 + 3 - Math.abs(a.y - b.y);
+        if (overlapX > 0 && overlapY > 0) {
+          const push = overlapY / 2 + 1;
+          const dir = b.y >= a.y ? 1 : -1;
+          a.y -= push * dir;
+          b.y += push * dir;
+          moved = true;
+        }
+      }
+    }
+    for (const label of placed) {
+      label.y = Math.min(ROOM.y + ROOM.size - 8, Math.max(ROOM.y + label.size + 10, label.y));
+    }
+    if (!moved) break;
+  }
+  for (const label of placed) {
+    ctx.font = `bold ${label.size}px Georgia, serif`;
+    ctx.textAlign = 'center';
+    if (label.pill) {
+      ctx.fillStyle = 'rgba(7,24,30,0.88)';
+      ctx.strokeStyle = 'rgba(233,196,106,0.85)';
+      ctx.lineWidth = 1.6;
+      roundRect(ctx, label.x - label.w / 2, label.y - label.size - 5, label.w, label.h, 8);
+      ctx.fill(); ctx.stroke();
+    }
+    ctx.fillStyle = label.color;
+    ctx.fillText(label.text, label.x, label.y + 2);
+  }
+  ctx.textAlign = 'left';
 }
 
 function wrapText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 4) {
@@ -81,13 +169,13 @@ function drawTopHud(ctx, state) {
   ctx.font = 'bold 34px Georgia, serif';
   ctx.fillText('QUARTERTURN', 34, 48);
   ctx.fillStyle = MIST;
-  ctx.font = 'italic 16px Georgia, serif';
-  ctx.fillText('crank the vault — gravity changes walls', 300, 47);
+  ctx.font = 'italic 15px Georgia, serif';
+  ctx.fillText('every turn dims Wren\'s lamp', 302, 47);
   ctx.textAlign = 'right';
   ctx.fillStyle = INK;
   ctx.font = 'bold 19px Georgia, serif';
   const locks = locksOpened(state);
-  ctx.fillText(`RUN ${state.run} · SEED ${state.seed}   LOCKS ${locks}/3 ${'★'.repeat(locks)}${'·'.repeat(3 - locks)}   OIL ${state.oil}   TURNS ${state.rotations}   ${formatClock(elapsedSeconds(state))}`, 1246, 46);
+  ctx.fillText(`RUN ${state.run} · SEED ${state.seed}   LOCKS ${locks}/5 ${'★'.repeat(locks)}${'·'.repeat(5 - locks)}   WREN'S LAMP ${'●'.repeat(state.wrenOil)}${'○'.repeat(Math.max(0, 8 - state.wrenOil))}   TURNS ${state.rotations}   ${formatClock(elapsedSeconds(state))}`, 1246, 46);
 }
 
 function drawLeftPanel(ctx, state, meta) {
@@ -98,59 +186,66 @@ function drawLeftPanel(ctx, state, meta) {
   ctx.fillText('VAULT LOG', 36, 108);
   const f = state.flags;
   const rows = [
-    ['LOCK 1 · SYMBOL DIAL SAFE', f.safeOpen, f.safeOpen ? 'crank handle won' : 'chart order turns it'],
-    ['LOCK 2 · GRAVITY DRAWER', f.drawerOpen && f.paperTaken, f.paperTaken ? 'code paper + key fell' : 'one turn shakes it loose'],
-    ['LOCK 3 · KEYPAD + KEY', f.doorOpen, f.doorOpen ? 'the round door is open' : 'digits, then the key'],
+    ['1 · SYMBOL DIAL SAFE', f.safeOpen, f.safeOpen ? 'crank handle won' : 'chart order turns it'],
+    ['2 · GRAVITY DRAWER', f.drawerOpen && f.tokenTaken, f.tokenTaken ? 'iron token + Wren\'s note' : 'turn to the drawer wall'],
+    ['3 · COUNTERWEIGHT SCALE', f.scaleOpen, f.scaleOpen ? (f.oilRoute === 'pump' ? (f.sandDumped ? 'sand spent, lamp BLAZING' : 'oil pumped back to Wren') : 'oil KEPT — lens+winch charged') : f.sandDumped ? 'sand dumped — pump +3 blazing' : 'sand decision, then route the oil'],
+    ['4 · LENS + KEYPAD', f.keypadOk, f.keypadOk ? 'bolt released' : f.lensCharged ? 'charged lens reads any wall' : 'lens reads the code'],
+    ['5 · CEILING DOOR', f.doorOpen, f.doorOpen ? 'open — climb out' : f.winchCharged ? 'winch hauls it sideways' : 'brass key, upside-down'],
   ];
   rows.forEach(([title, done, note], i) => {
-    const y = 128 + i * 58;
+    const y = 122 + i * 46;
     ctx.fillStyle = done ? '#1d5c43' : TEAL_DARK;
     ctx.strokeStyle = done ? '#9fe8b8' : BRASS;
     ctx.lineWidth = 2;
-    roundRect(ctx, 32, y, 266, 48, 10); ctx.fill(); ctx.stroke();
+    roundRect(ctx, 32, y, 266, 40, 10); ctx.fill(); ctx.stroke();
     ctx.fillStyle = done ? '#9fe8b8' : GOLD;
     ctx.font = 'bold 22px Georgia, serif';
-    ctx.fillText(done ? '✓' : '○', 44, y + 32);
+    ctx.fillText(done ? '✓' : '○', 44, y + 28);
     ctx.fillStyle = INK;
     ctx.font = 'bold 14.5px Georgia, serif';
-    ctx.fillText(title, 74, y + 21);
+    ctx.fillText(title, 74, y + 18);
     ctx.fillStyle = MIST;
     ctx.font = 'italic 14px Georgia, serif';
-    ctx.fillText(note, 74, y + 40);
+    ctx.fillText(note, 74, y + 34);
   });
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 17px Georgia, serif';
-  ctx.fillText('STAR CHART', 36, 326);
+  ctx.fillText('STAR CHART', 36, 374);
   if (f.clueSeen) {
     state.config.symbolOrder.forEach((symbol, i) => {
       const x = 52 + i * 62;
       ctx.fillStyle = TEAL_DARK;
       ctx.strokeStyle = BRASS; ctx.lineWidth = 2;
-      roundRect(ctx, x - 24, 338, 50, 56, 9); ctx.fill(); ctx.stroke();
-      drawDialSymbol(ctx, symbol, x + 1, 360, 34, GOLD);
+      roundRect(ctx, x - 24, 384, 50, 50, 9); ctx.fill(); ctx.stroke();
+      drawDialSymbol(ctx, symbol, x + 1, 404, 32, GOLD);
       ctx.fillStyle = INK; ctx.font = 'bold 11px Georgia, serif'; ctx.textAlign = 'center';
-      ctx.fillText(SYMBOL_NAMES[symbol], x + 1, 388);
+      ctx.fillText(SYMBOL_NAMES[symbol], x + 1, 430);
       ctx.textAlign = 'left';
-      if (i < 3) { ctx.fillStyle = GOLD; ctx.font = 'bold 18px Georgia, serif'; ctx.fillText('›', x + 30, 368); }
+      if (i < 3) { ctx.fillStyle = GOLD; ctx.font = 'bold 18px Georgia, serif'; ctx.fillText('›', x + 30, 412); }
     });
   } else {
     ctx.fillStyle = MIST;
     ctx.font = 'italic 15.5px Georgia, serif';
-    wrapText(ctx, 'A framed chart hides in plain sight somewhere on these walls. Click it.', 36, 352, 258, 21, 3);
+    wrapText(ctx, 'A framed chart hides in plain sight somewhere on these walls. Click it.', 36, 398, 258, 21, 3);
+  }
+  if (f.lensRead) {
+    ctx.fillStyle = '#ffe9a8';
+    ctx.font = 'bold 15px Georgia, serif';
+    ctx.fillText(`lens-read code: ${state.config.keypadCode}`, 36, 452);
   }
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 17px Georgia, serif';
-  ctx.fillText('OBJECTIVE', 36, 430);
+  ctx.fillText('OBJECTIVE', 36, 478);
   ctx.fillStyle = INK;
   ctx.font = '16.5px Georgia, serif';
-  wrapText(ctx, objectiveFor(state).replace('Objective: ', ''), 36, 454, 260, 22, 3);
+  wrapText(ctx, objectiveFor(state).replace('Objective: ', ''), 36, 500, 260, 21, 3);
   ctx.fillStyle = '#ffe9a8';
   ctx.font = 'italic 15.5px Georgia, serif';
-  wrapText(ctx, state.message, 36, 532, 260, 20, 4);
+  wrapText(ctx, state.message, 36, 560, 260, 19, 2);
   ctx.fillStyle = MIST;
   ctx.font = '14.5px Georgia, serif';
-  ctx.fillText(`Escapes ${meta.escapes} · scratches kept ${meta.scratches}`, 36, 600);
-  ctx.fillText(meta.bestRotations ? `Best escape: ${meta.bestRotations} turns · ${formatClock(meta.bestTime || 0)}` : 'No escape yet. The wall is listening.', 36, 582);
+  ctx.fillText(`Escapes ${meta.escapes} · scratches ${meta.scratches} · lifetime turns ${meta.lifetimeRotations || 0}`, 36, 618);
+  ctx.fillText(meta.bestRotations ? `Best: ${meta.bestRotations} turns · ${formatClock(meta.bestTime || 0)} · brightest lamp ${meta.brightestOil ?? '—'}` : 'No escape yet. The wall is listening.', 36, 600);
 }
 
 function drawButton(ctx, btn, view, enabled, sub) {
@@ -172,7 +267,7 @@ function drawButton(ctx, btn, view, enabled, sub) {
   ctx.textAlign = 'left';
 }
 
-function drawRightPanel(ctx, state, view) {
+function drawRightPanel(ctx, state, view, meta) {
   panelBox(ctx, 898, 74, 366, 552);
   ctx.textAlign = 'left';
   ctx.fillStyle = GOLD;
@@ -180,9 +275,9 @@ function drawRightPanel(ctx, state, view) {
   ctx.fillText('THE GREAT RING', 918, 108);
   ctx.fillStyle = MIST;
   ctx.font = 'italic 15px Georgia, serif';
-  ctx.fillText(state.flags.crankInstalled ? 'Crank fitted. One turn = 90° of gravity.' : 'The ring socket is empty. Win the crank.', 918, 132);
-  drawButton(ctx, UI_BUTTONS.rotateLeft, view, state.flags.crankInstalled && state.oil > 0, 'Q · counter-turn');
-  drawButton(ctx, UI_BUTTONS.rotateRight, view, state.flags.crankInstalled && state.oil > 0, 'E · quarter-turn');
+  ctx.fillText(state.flags.crankInstalled ? 'One turn = 90° of gravity = one pip of Wren\'s light.' : 'The ring socket is empty. Win the crank.', 918, 132);
+  drawButton(ctx, UI_BUTTONS.rotateLeft, view, state.flags.crankInstalled, 'Q · dims Wren\'s lamp');
+  drawButton(ctx, UI_BUTTONS.rotateRight, view, state.flags.crankInstalled, 'E · dims Wren\'s lamp');
   // compass: which wall is the floor now
   const cx = 982;
   const cy = 300;
@@ -196,38 +291,77 @@ function drawRightPanel(ctx, state, view) {
   ctx.rotate(view.angle);
   ctx.fillStyle = GOLD;
   ctx.beginPath(); ctx.moveTo(54, 0); ctx.lineTo(30, 10); ctx.lineTo(30, -10); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = INK; ctx.font = 'bold 15px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText('DOOR', -30, 5);
   ctx.restore();
+  // DOOR marker rides the compass rim but its word stays upright
+  const doorMarkX = cx - Math.cos(view.angle) * 34;
+  const doorMarkY = cy - Math.sin(view.angle) * 34;
+  ctx.fillStyle = INK; ctx.font = 'bold 14px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillText('DOOR', doorMarkX, doorMarkY + 5);
   ctx.fillStyle = INK; ctx.font = 'bold 17px Georgia, serif'; ctx.textAlign = 'center';
   ctx.fillText(names[orient], cx, cy + 88);
   ctx.textAlign = 'left';
-  // oil gauge
+  // Wren's lamp: the price of every turn, in pips
   ctx.fillStyle = GOLD; ctx.font = 'bold 16px Georgia, serif';
-  ctx.fillText('LAMP OIL', 1088, 252);
-  ctx.fillStyle = TEAL_DARK; ctx.strokeStyle = BRASS; ctx.lineWidth = 2;
-  roundRect(ctx, 1088, 262, 158, 24, 8); ctx.fill(); ctx.stroke();
-  const oilFrac = Math.max(0, state.oil / 20);
-  ctx.fillStyle = state.oil <= 3 ? '#c1666b' : GOLD;
-  if (oilFrac > 0) { roundRect(ctx, 1091, 265, 152 * oilFrac, 18, 6); ctx.fill(); }
+  ctx.fillText("WREN'S LAMP", 1088, 252);
+  for (let i = 0; i < 8; i++) {
+    const px = 1098 + i * 19;
+    const lit = i < state.wrenOil;
+    if (lit) {
+      const glow = ctx.createRadialGradient(px, 276, 1, px, 276, 15);
+      glow.addColorStop(0, 'rgba(255,233,168,0.85)');
+      glow.addColorStop(1, 'rgba(255,233,168,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(px, 276, 15, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = lit ? (state.wrenOil <= 2 ? '#e88a8a' : '#ffe9a8') : '#33555f';
+    ctx.beginPath(); ctx.arc(px, 276, 6.4, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.fillStyle = INK; ctx.font = '15px Georgia, serif';
-  ctx.fillText(`${state.oil} turns of light`, 1088, 308);
-  ctx.fillStyle = MIST; ctx.font = 'italic 14.5px Georgia, serif';
-  wrapText(ctx, 'Oil is generous; a reset keeps every scratch on the wall.', 1088, 332, 156, 19, 3);
-  // chain diagram
+  ctx.fillText(state.wrenOil > 0 ? `${state.wrenOil} pip${state.wrenOil === 1 ? '' : 's'} of her light left` : 'her lamp is dark', 1088, 306);
+  ctx.fillStyle = '#ffe9a8'; ctx.font = 'italic 14.5px Georgia, serif';
+  wrapText(ctx, wrenLine(state), 1088, 330, 158, 19, 4);
+  // the route: undecided until the scale, then the run's whole character
   ctx.fillStyle = GOLD; ctx.font = 'bold 16px Georgia, serif';
-  ctx.fillText('THE CHAIN', 918, 416);
-  ctx.fillStyle = INK; ctx.font = '15.5px Georgia, serif';
-  const chain = 'chart → dial → crank → TURN → drawer + key → keypad → door';
-  wrapText(ctx, chain, 918, 440, 326, 21, 2);
+  ctx.fillText('THE ROUTE', 918, 412);
+  ctx.fillStyle = state.flags.oilRoute === 'keep' ? '#ffb27a' : INK;
+  ctx.font = 'bold 14.5px Georgia, serif';
+  wrapText(ctx, routeLabel(state), 918, 431, 326, 17, 1);
+  ctx.fillStyle = MIST; ctx.font = '14px Georgia, serif';
+  const sandLine = state.flags.keyTaken
+    ? (state.flags.leapt ? 'You leapt for the key. The oil remembers.' : 'Key in hand — no leap needed.')
+    : state.flags.sandDumped
+      ? 'Sand spent: pump +3, leap bare −2, lens grit −1.'
+      : state.flags.keyStage === 1
+        ? `Key on ledge: LEAP −${leapOilCost(state)} pip${leapOilCost(state) === 1 ? '' : 's'}${sandCushioned(state) ? ' (sand cushion)' : ' (bare iron)'} · or dump sand`
+        : 'Sand: cushion the leap, or dump it for a blazing pump.';
+  wrapText(ctx, sandLine, 918, 452, 326, 17, 1);
   drawButton(ctx, UI_BUTTONS.hint, view, true, null);
   drawButton(ctx, UI_BUTTONS.restart, view, true, null);
-  ctx.fillStyle = MIST; ctx.font = '14.5px Georgia, serif';
-  ctx.fillText('Click objects · Q/E turn · H hint · R reset · Esc close', 918, 552);
-  ctx.fillStyle = GOLD; ctx.font = 'bold 15px Georgia, serif';
-  ctx.fillText(`${SEEDED_ROOM_COUNT.toLocaleString('en-US')} seeded rooms remember you`, 918, 582);
-  ctx.fillStyle = MIST; ctx.font = 'italic 14px Georgia, serif';
-  ctx.fillText('12 charts × 24 orders × 8 keys × 4 doors', 918, 604);
+  // feats: what this run has earned, lit; the rest still out there
+  const earnedNow = featsFor(state);
+  const earnedEver = new Set([...(meta.feats || []), ...earnedNow]);
+  ctx.fillStyle = GOLD; ctx.font = 'bold 14px Georgia, serif';
+  ctx.fillText(`FEATS ${earnedEver.size}/${FEAT_DEFS.length}`, 918, 540);
+  ctx.fillStyle = MIST; ctx.font = 'italic 12.5px Georgia, serif';
+  ctx.fillText(state.config.theme.name, 1030, 540);
+  FEAT_DEFS.forEach((feat, i) => {
+    const fx = 918 + (i % 4) * 84;
+    const fy = 547 + Math.floor(i / 4) * 24;
+    const lit = earnedNow.includes(feat.id);
+    const ever = earnedEver.has(feat.id);
+    ctx.fillStyle = lit ? '#8a5a1e' : ever ? '#1d4a56' : 'rgba(11,34,42,0.7)';
+    ctx.strokeStyle = lit ? '#ffe9a8' : ever ? BRASS : '#33555f';
+    ctx.lineWidth = lit ? 2.2 : 1.4;
+    roundRect(ctx, fx, fy, 80, 22, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = lit ? '#ffe9a8' : ever ? INK : '#55707a';
+    ctx.font = 'bold 10px Georgia, serif'; ctx.textAlign = 'center';
+    ctx.fillText(feat.chip, fx + 40, fy + 15);
+    ctx.textAlign = 'left';
+  });
+  ctx.fillStyle = '#ffe9a8'; ctx.font = 'italic 13px Georgia, serif';
+  wrapText(ctx, storyLine(state), 918, 606, 326, 15, 1);
+  ctx.fillStyle = GOLD; ctx.font = 'bold 13px Georgia, serif';
+  ctx.fillText(`${SEEDED_ROOM_COUNT.toLocaleString('en-US')} rooms · 12 × 24 × 8 × 4 × 2 × 3, every factor real`, 918, 622);
 }
 
 function drawInventoryBar(ctx, state, view) {
@@ -236,13 +370,14 @@ function drawInventoryBar(ctx, state, view) {
   ctx.font = 'bold 17px Georgia, serif';
   ctx.textAlign = 'left';
   ctx.fillText('INVENTORY', 34, INVENTORY_BAR.y + 40);
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < INVENTORY_SLOTS; i++) {
     const rect = inventorySlotRect(i);
     const itemId = state.items[i];
     const hot = view.hoverId === `item:${itemId}` && itemId;
-    ctx.fillStyle = itemId ? (hot ? '#1d4a56' : TEAL) : 'rgba(11,34,42,0.65)';
-    ctx.strokeStyle = itemId ? (hot ? '#ffe9a8' : GOLD) : '#33555f';
-    ctx.lineWidth = hot ? 3 : 2;
+    const selected = itemId && view.selectedItem === itemId;
+    ctx.fillStyle = selected ? '#8a5a1e' : itemId ? (hot ? '#1d4a56' : TEAL) : 'rgba(11,34,42,0.65)';
+    ctx.strokeStyle = selected ? '#ffe9a8' : itemId ? (hot ? '#ffe9a8' : GOLD) : '#33555f';
+    ctx.lineWidth = hot || selected ? 3.4 : 2;
     roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 11);
     ctx.fill(); ctx.stroke();
     if (itemId) {
@@ -252,8 +387,9 @@ function drawInventoryBar(ctx, state, view) {
       ctx.fillText(itemName(itemId), rect.x + 64, rect.y + 23);
       ctx.fillStyle = MIST;
       ctx.font = 'italic 12.5px Georgia, serif';
-      const label = itemId === 'code-paper' ? `digits: ${state.config.keypadCode}` : ITEM_DEFS[itemId].blurb.split('.')[0];
-      ctx.fillText(label.slice(0, 30), rect.x + 64, rect.y + 41);
+      const label = selected ? 'SELECTED — click target' : ITEM_DEFS[itemId].use;
+      ctx.fillStyle = selected ? '#ffe9a8' : MIST;
+      ctx.fillText(label.slice(0, 27), rect.x + 64, rect.y + 41);
     } else {
       ctx.fillStyle = '#4d6d75';
       ctx.font = 'italic 15px Georgia, serif';
@@ -263,24 +399,61 @@ function drawInventoryBar(ctx, state, view) {
   ctx.fillStyle = MIST;
   ctx.font = 'italic 14px Georgia, serif';
   ctx.textAlign = 'right';
-  ctx.fillText('what gravity gave up', 1246, INVENTORY_BAR.y + 40);
+  
   ctx.textAlign = 'left';
 }
 
 // ---- the vault itself, in room space (rotated as one body) ----
 
-function drawRoomWalls(ctx, state, meta) {
+function drawRoomWalls(ctx, state, meta, view) {
+  // the room's theme follows its seed factors: same vault, four skins —
+  // teal panels, foundry hazard stripes, observatory stars, glasshouse
+  // vines — so two seeds never look like the same room twice
+  const theme = state.config.theme;
   const grad = ctx.createLinearGradient(0, 0, 0, 552);
-  grad.addColorStop(0, '#1d5563');
-  grad.addColorStop(0.7, '#14424f');
-  grad.addColorStop(1, '#0e303c');
+  grad.addColorStop(0, theme.wallTop);
+  grad.addColorStop(0.7, theme.wallMid);
+  grad.addColorStop(1, theme.wallLow);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 552, 552);
-  // wall panels + rivets
-  ctx.strokeStyle = 'rgba(11,34,42,0.55)';
+  ctx.strokeStyle = 'rgba(6,18,22,0.55)';
   ctx.lineWidth = 2;
   for (let x = 69; x < 552; x += 69) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 552); ctx.stroke(); }
   for (let y = 69; y < 552; y += 69) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(552, y); ctx.stroke(); }
+  if (theme.pattern === 'hazard') {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 486, 552, 28); ctx.clip();
+    for (let x = -40; x < 600; x += 44) {
+      ctx.fillStyle = (x / 44) % 2 === 0 ? 'rgba(233,196,106,0.55)' : 'rgba(20,16,12,0.65)';
+      ctx.beginPath();
+      ctx.moveTo(x, 514); ctx.lineTo(x + 22, 486); ctx.lineTo(x + 44, 486); ctx.lineTo(x + 22, 514);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  } else if (theme.pattern === 'stars') {
+    for (let i = 0; i < 70; i++) {
+      const sx = (i * 83) % 552;
+      const sy = (i * 137) % 552;
+      ctx.fillStyle = i % 6 === 0 ? 'rgba(255,233,168,0.9)' : 'rgba(217,236,242,0.55)';
+      ctx.beginPath(); ctx.arc(sx, sy, i % 6 === 0 ? 2.6 : 1.5, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (theme.pattern === 'vines') {
+    ctx.strokeStyle = 'rgba(127,176,105,0.75)';
+    ctx.lineWidth = 3;
+    for (let v = 0; v < 6; v++) {
+      const vx = 46 + v * 92;
+      ctx.beginPath();
+      ctx.moveTo(vx, 0);
+      ctx.bezierCurveTo(vx + 26, 120, vx - 26, 240, vx + 8, 380);
+      ctx.stroke();
+      for (let leaf = 0; leaf < 5; leaf++) {
+        ctx.fillStyle = leaf % 2 ? '#7fb069' : '#4d8a52';
+        ctx.beginPath();
+        ctx.ellipse(vx + ((leaf * 37) % 31) - 15, 50 + leaf * 72, 11, 6, leaf * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
   ctx.fillStyle = 'rgba(233,196,106,0.5)';
   for (let x = 34; x < 552; x += 69) {
     for (let y = 34; y < 552; y += 69) { ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fill(); }
@@ -294,11 +467,7 @@ function drawRoomWalls(ctx, state, meta) {
   ctx.fillRect(0, 514, 552, 38);
   ctx.strokeStyle = '#4a3018'; ctx.lineWidth = 2;
   for (let x = 0; x < 552; x += 46) { ctx.beginPath(); ctx.moveTo(x, 514); ctx.lineTo(x + 18, 552); ctx.stroke(); }
-  ctx.fillStyle = GOLD;
-  ctx.font = 'bold 14px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('— THIS SIDE WAS DOWN, ONCE —', 276, 548);
-  ctx.textAlign = 'left';
+  uprightLabel(ctx, view, 276, 540, '— THIS SIDE WAS DOWN, ONCE —', { size: 13, color: GOLD });
   // pipes along the left wall
   ctx.strokeStyle = '#8a6a35'; ctx.lineWidth = 13;
   ctx.beginPath(); ctx.moveTo(18, 40); ctx.lineTo(18, 512); ctx.stroke();
@@ -308,56 +477,100 @@ function drawRoomWalls(ctx, state, meta) {
     ctx.fillStyle = '#7a5a24';
     ctx.fillRect(6, y, 26, 14);
   }
-  // pressure gauge
+  // pressure gauge, clear of the porthole and the scale
   ctx.fillStyle = '#f4ead5'; ctx.strokeStyle = BRASS; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.arc(492, 52, 27, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(62, 54, 25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.strokeStyle = '#a63d40'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(492, 52); ctx.lineTo(492 + Math.cos(state.orientation * 1.7) * 19, 52 + Math.sin(state.orientation * 1.7) * 19); ctx.stroke();
-  ctx.fillStyle = '#264653'; ctx.font = 'bold 9px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText('GRAVITY', 492, 70);
-  ctx.textAlign = 'left';
+  ctx.beginPath(); ctx.moveTo(62, 54); ctx.lineTo(62 + Math.cos(state.orientation * 1.7) * 17, 54 + Math.sin(state.orientation * 1.7) * 17); ctx.stroke();
+  uprightLabel(ctx, view, 62, 96, 'GRAVITY', { size: 10, color: INK });
   // tally scratches: every escape, kept forever
   ctx.strokeStyle = 'rgba(244,234,213,0.85)';
   ctx.lineWidth = 2.4;
   const scratches = Math.min(60, meta.scratches);
   for (let i = 0; i < scratches; i++) {
-    const gx = 44 + Math.floor(i / 5) * 34;
-    const gy = 196 + (i % 5) * 0; // groups along one band
+    const gx = 112 + Math.floor(i / 5) * 30;
+    const gy = 208;
     const sx = gx + (i % 5) * 6;
     if (i % 5 === 4) { ctx.beginPath(); ctx.moveTo(gx - 2, gy + 16); ctx.lineTo(gx + 26, gy - 2); ctx.stroke(); }
     else { ctx.beginPath(); ctx.moveTo(sx, gy); ctx.lineTo(sx, gy + 16); ctx.stroke(); }
   }
   if (scratches > 0) {
-    ctx.fillStyle = 'rgba(244,234,213,0.8)';
-    ctx.font = 'italic 12px Georgia, serif';
-    ctx.fillText('your scratches', 44, 190);
+    uprightLabel(ctx, view, 150, 198, 'your scratches', { size: 11, color: 'rgba(244,234,213,0.9)', pill: false });
   }
 }
 
-function drawShelfAndCrates(ctx) {
+function drawShelfAndCrates(ctx, state, view) {
   const s = FURNITURE.shelf;
+  const theme = state.config.theme;
+  // shelf dressing slides toward the new floor after every turn: loose
+  // things remember gravity even when they stay on the shelf
+  const slideX = Math.sin(view.angle) * 9;
+  const slideY = Math.cos(view.angle) * 4;
   ctx.fillStyle = '#5c3d24';
   ctx.fillRect(s.x, s.y + 40, s.w, 10);
   ctx.fillRect(s.x, s.y + 84, s.w, 10);
   const bookColors = ['#a63d40', '#2e7d7b', '#e9c46a', '#5ec8d8', '#c1666b', '#7fb069', '#8a5a3b', '#264653'];
-  bookColors.forEach((color, i) => {
-    ctx.fillStyle = color;
-    const bh = 30 + ((i * 7) % 12);
-    ctx.fillRect(s.x + 10 + i * 17, s.y + 40 - bh, 13, bh);
-  });
-  for (let i = 0; i < 4; i++) { // bottles
-    const bx = s.x + 152 + i * 16;
-    ctx.fillStyle = ['#7fb069', '#5ec8d8', '#e9c46a', '#c1666b'][i];
-    ctx.fillRect(bx, s.y + 16, 11, 24);
-    ctx.fillRect(bx + 3, s.y + 8, 5, 9);
+  if (theme.shelf === 'jars') {
+    for (let i = 0; i < 6; i++) { // foundry: oil jars and a spare gear
+      const jx = s.x + 14 + i * 23 + slideX;
+      ctx.fillStyle = ['#8a5a3b', '#c9973f', '#7a3b2e'][i % 3];
+      roundRect(ctx, jx, s.y + 12 + slideY, 17, 28, 5); ctx.fill();
+      ctx.fillStyle = '#3a2c14'; ctx.fillRect(jx + 3, s.y + 6 + slideY, 11, 7);
+    }
+    drawDialSymbol(ctx, 'gear', s.x + 128 + slideX, s.y + 66 + slideY, 44, '#c9973f');
+    drawDialSymbol(ctx, 'gear', s.x + 84 + slideX, s.y + 70 + slideY, 30, '#8a6a35');
+  } else if (theme.shelf === 'orbs') {
+    for (let i = 0; i < 5; i++) { // observatory: glass orbs on stands
+      const ox = s.x + 22 + i * 29 + slideX;
+      const glow = ctx.createRadialGradient(ox, s.y + 22 + slideY, 2, ox, s.y + 22 + slideY, 17);
+      glow.addColorStop(0, 'rgba(255,233,168,0.95)');
+      glow.addColorStop(1, 'rgba(94,200,216,0.25)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(ox, s.y + 22 + slideY, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3a2c14'; ctx.fillRect(ox - 8, s.y + 36 + slideY, 16, 5);
+    }
+    for (let i = 0; i < 4; i++) { // scrolls below
+      ctx.fillStyle = '#efe3c2';
+      roundRect(ctx, s.x + 12 + i * 34 + slideX, s.y + 58 + slideY, 28, 11, 5); ctx.fill();
+      ctx.fillStyle = '#a63d40'; ctx.fillRect(s.x + 24 + i * 34 + slideX, s.y + 58 + slideY, 4, 11);
+    }
+  } else if (theme.shelf === 'plants') {
+    for (let i = 0; i < 5; i++) { // glasshouse: potted plants, leaves up
+      const px = s.x + 18 + i * 29 + slideX;
+      ctx.fillStyle = '#a65a3b';
+      ctx.beginPath();
+      ctx.moveTo(px - 10, s.y + 40 + slideY); ctx.lineTo(px + 10, s.y + 40 + slideY);
+      ctx.lineTo(px + 7, s.y + 24 + slideY); ctx.lineTo(px - 7, s.y + 24 + slideY);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#4d8a52'; ctx.lineWidth = 2.6;
+      for (let leaf = -1; leaf <= 1; leaf++) {
+        ctx.beginPath();
+        ctx.moveTo(px, s.y + 24 + slideY);
+        ctx.quadraticCurveTo(px + leaf * 13, s.y + 8 + slideY, px + leaf * 16, s.y - 2 + slideY);
+        ctx.stroke();
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = ['#7fb069', '#5ec8d8', '#e9c46a', '#c1666b'][i];
+      roundRect(ctx, s.x + 16 + i * 32 + slideX, s.y + 56 + slideY, 15, 28, 5); ctx.fill();
+    }
+  } else {
+    bookColors.forEach((color, i) => {
+      ctx.fillStyle = color;
+      const bh = 30 + ((i * 7) % 12);
+      ctx.fillRect(s.x + 8 + i * 16 + slideX, s.y + 40 - bh + slideY, 12, bh);
+    });
+    for (let i = 0; i < 5; i++) { // ledgers, lower shelf
+      ctx.fillStyle = bookColors[(i + 3) % bookColors.length];
+      ctx.fillRect(s.x + 10 + i * 19 + slideX, s.y + 56 + slideY, 15, 28);
+    }
+    for (let i = 0; i < 3; i++) { // bottles beside the ledgers
+      const bx = s.x + 112 + i * 14 + slideX;
+      ctx.fillStyle = ['#7fb069', '#5ec8d8', '#e9c46a'][i];
+      ctx.fillRect(bx, s.y + 60 + slideY, 10, 24);
+      ctx.fillRect(bx + 3, s.y + 52 + slideY, 4, 9);
+    }
   }
-  for (let i = 0; i < 6; i++) { // ledgers, lower shelf
-    ctx.fillStyle = bookColors[(i + 3) % bookColors.length];
-    ctx.fillRect(s.x + 12 + i * 20, s.y + 56, 16, 28);
-  }
-  ctx.fillStyle = '#e8dcc3';
-  ctx.beginPath(); ctx.arc(s.x + 196, s.y + 70, 13, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = BRASS; ctx.lineWidth = 2; ctx.stroke();
   const c = FURNITURE.crates;
   ctx.fillStyle = '#7a5230';
   ctx.fillRect(c.x, c.y + 34, 58, 58);
@@ -369,32 +582,186 @@ function drawShelfAndCrates(ctx) {
   ctx.moveTo(c.x, c.y + 34); ctx.lineTo(c.x + 58, c.y + 92);
   ctx.moveTo(c.x + 26, c.y); ctx.lineTo(c.x + 78, c.y + 52);
   ctx.stroke();
-  ctx.fillStyle = GOLD; ctx.font = 'bold 12px Georgia, serif';
-  ctx.fillText('LOOSE', c.x + 34, c.y + 30);
 }
 
-function drawPorthole(ctx, view) {
+// Sand ballast tank: two chambers, one heap. Every turn pours the sand
+// to the trailing side; heaped under the key ledge it cushions the leap
+// (−1 pip), poured away the ledge is bare iron (−2). The tank is drawn
+// where the player can watch it change, labelled with the current price.
+function drawSandTank(ctx, state, view) {
+  const t = FURNITURE.sandTank;
+  ctx.fillStyle = 'rgba(11,34,42,0.85)';
+  ctx.strokeStyle = BRASS; ctx.lineWidth = 2.8;
+  roundRect(ctx, t.x, t.y, t.w, t.h, 9); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(201,151,63,0.6)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(t.x + t.w / 2, t.y + 6); ctx.lineTo(t.x + t.w / 2, t.y + t.h - 22); ctx.stroke();
+  if (state.flags.sandDumped) {
+    // empty tank, a few grains and an open valve: the sand is spent
+    ctx.fillStyle = 'rgba(224,185,106,0.8)';
+    for (let i = 0; i < 12; i++) {
+      ctx.beginPath();
+      ctx.arc(t.x + 8 + ((i * 13) % (t.w - 16)), t.y + t.h - 26 - ((i * 7) % 8), 1.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#ffb27a'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(t.x + t.w / 2 - 9, t.y + 14); ctx.lineTo(t.x + t.w / 2 + 9, t.y + 30);
+    ctx.moveTo(t.x + t.w / 2 + 9, t.y + 14); ctx.lineTo(t.x + t.w / 2 - 9, t.y + 30);
+    ctx.stroke();
+    uprightLabel(ctx, view, t.x + t.w / 2, t.y + t.h - 8,
+      'SAND SPENT · PUMP +3', { size: 10.5, color: '#ffb27a' });
+    return;
+  }
+  // the heap: side follows the last turn's direction, over a sand level
+  const heapCx = state.sandSide > 0 ? t.x + t.w * 0.74 : state.sandSide < 0 ? t.x + t.w * 0.26 : t.x + t.w / 2;
+  ctx.fillStyle = 'rgba(224,185,106,0.55)';
+  ctx.fillRect(t.x + 4, t.y + t.h - 34, t.w - 8, 12);
+  ctx.fillStyle = '#e0b96a';
+  ctx.beginPath();
+  ctx.moveTo(heapCx - 17, t.y + t.h - 22);
+  ctx.quadraticCurveTo(heapCx, t.y + 12, heapCx + 17, t.y + t.h - 22);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(138,90,27,0.8)';
+  for (let i = 0; i < 9; i++) {
+    ctx.beginPath();
+    ctx.arc(heapCx - 11 + ((i * 7) % 23), t.y + t.h - 28 - ((i * 5) % 14), 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  uprightLabel(ctx, view, t.x + t.w / 2, t.y + t.h - 8,
+    state.sandSide === 0 ? 'SAND · DUMP?' : sandCushioned(state) ? 'SAND · LEAP −1' : 'SAND · LEAP −2',
+    { size: 10.5, color: sandCushioned(state) ? '#9fe8b8' : '#ffb27a' });
+}
+
+function drawPorthole(ctx, state, view) {
   const p = FURNITURE.porthole;
-  const cx = p.x + 56;
-  const cy = p.y + 56;
+  const cx = p.x + p.w / 2;
+  const cy = p.y + p.h / 2;
+  const R = 66;
   ctx.fillStyle = '#0a1e33';
-  ctx.beginPath(); ctx.arc(cx, cy, 50, 0, Math.PI * 2); ctx.fill();
-  for (let i = 0; i < 26; i++) {
-    const sx = cx - 44 + ((i * 37) % 88);
-    const sy = cy - 44 + ((i * 53) % 88);
-    if (Math.hypot(sx - cx, sy - cy) < 46) {
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+  for (let i = 0; i < 34; i++) {
+    const sx = cx - 58 + ((i * 37) % 116);
+    const sy = cy - 58 + ((i * 53) % 116);
+    if (Math.hypot(sx - cx, sy - cy) < R - 5) {
       ctx.fillStyle = i % 5 === 0 ? GOLD : '#d9ecf2';
-      ctx.beginPath(); ctx.arc(sx, sy, i % 5 === 0 ? 2.4 : 1.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx, sy, i % 5 === 0 ? 2.6 : 1.6, 0, Math.PI * 2); ctx.fill();
     }
   }
-  drawDialSymbol(ctx, 'moon', cx + 20, cy - 18, 34, '#f4ead5');
-  ctx.strokeStyle = BRASS; ctx.lineWidth = 9;
-  ctx.beginPath(); ctx.arc(cx, cy, 52, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = GOLD;
-  for (let i = 0; i < 10; i++) {
-    const a = (i * Math.PI) / 5 + view.time * 0.00002;
-    ctx.beginPath(); ctx.arc(cx + Math.cos(a) * 52, cy + Math.sin(a) * 52, 3.6, 0, Math.PI * 2); ctx.fill();
+  // Wren, outside in the flooded shaft, BIG: face, hair, scarf and the
+  // lamp your turns are spending. Her glow is the oil gauge that matters,
+  // and her expression is the price tag — worried as the pips fall.
+  const oil = state.wrenOil;
+  const lampX = cx + 38;
+  const lampY = cy + 22;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+  // Wren is OUTSIDE the vault: her gravity never turns. Counter-rotate
+  // her whole figure so her face, scarf and lamp flame stay upright and
+  // readable on every wall — the price tag never hangs upside-down.
+  ctx.translate(cx, cy);
+  ctx.rotate(-view.angle);
+  ctx.translate(-cx, -cy);
+  if (oil > 0) {
+    const glow = ctx.createRadialGradient(lampX, lampY, 2, lampX, lampY, 24 + oil * 9);
+    glow.addColorStop(0, `rgba(255,233,168,${0.4 + oil * 0.07})`);
+    glow.addColorStop(1, 'rgba(255,233,168,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
   }
+  // shoulders and coat
+  ctx.fillStyle = '#0d2b3a';
+  ctx.beginPath();
+  ctx.moveTo(cx - 56, cy + R); ctx.quadraticCurveTo(cx - 50, cy + 22, cx - 20, cy + 14);
+  ctx.quadraticCurveTo(cx + 14, cy + 20, cx + 20, cy + R); ctx.closePath(); ctx.fill();
+  // scarf, the one warm colour on her
+  ctx.fillStyle = '#a63d40';
+  ctx.beginPath();
+  ctx.moveTo(cx - 30, cy + 12); ctx.quadraticCurveTo(cx - 12, cy + 26, cx + 8, cy + 14);
+  ctx.lineTo(cx + 4, cy + 30); ctx.quadraticCurveTo(cx - 14, cy + 38, cx - 34, cy + 26);
+  ctx.closePath(); ctx.fill();
+  // face, lit from her own lamp side
+  const faceGrad = ctx.createRadialGradient(cx - 4, cy - 16, 4, cx - 14, cy - 12, 34);
+  faceGrad.addColorStop(0, oil > 0 ? '#f2d5b8' : '#8fa3ab');
+  faceGrad.addColorStop(1, oil > 0 ? '#c99b78' : '#5d7078');
+  ctx.fillStyle = faceGrad;
+  ctx.beginPath(); ctx.arc(cx - 14, cy - 12, 24, 0, Math.PI * 2); ctx.fill();
+  // hair: a dark bob with a fringe, unmistakably a person, not a blob
+  ctx.fillStyle = '#2b1c14';
+  ctx.beginPath();
+  ctx.arc(cx - 14, cy - 16, 25, Math.PI * 0.95, Math.PI * 2.05);
+  ctx.quadraticCurveTo(cx + 8, cy - 34, cx - 14, cy - 30);
+  ctx.quadraticCurveTo(cx - 34, cy - 32, cx - 39, cy - 14);
+  ctx.closePath(); ctx.fill();
+  ctx.fillRect(cx - 39, cy - 18, 7, 30);
+  ctx.fillRect(cx + 4, cy - 18, 7, 26);
+  // eyes and brows: calm while her lamp is bright, worried as it dims
+  ctx.fillStyle = '#1c1410';
+  ctx.beginPath(); ctx.arc(cx - 22, cy - 10, 2.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx - 6, cy - 10, 2.8, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#1c1410'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+  const worry = oil <= 3 ? 4 : oil <= 5 ? 2 : 0;
+  ctx.beginPath(); ctx.moveTo(cx - 27, cy - 19 + worry); ctx.lineTo(cx - 17, cy - 17 - worry * 0.4); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx - 1, cy - 19 + worry); ctx.lineTo(cx - 11, cy - 17 - worry * 0.4); ctx.stroke();
+  // mouth: small, set, braver than she feels
+  ctx.beginPath();
+  if (oil >= 6) ctx.arc(cx - 14, cy + 1, 6, Math.PI * 0.15, Math.PI * 0.85);
+  else if (oil >= 4) { ctx.moveTo(cx - 19, cy + 5); ctx.lineTo(cx - 9, cy + 5); }
+  else ctx.arc(cx - 14, cy + 6, 3.4, 0, Math.PI * 2); // a held-breath O
+  ctx.stroke();
+  // one tear she would deny, once her light runs low
+  if (oil <= 5 && oil > 0) {
+    ctx.fillStyle = 'rgba(174,216,230,0.95)';
+    ctx.beginPath();
+    ctx.moveTo(cx - 24, cy - 4);
+    ctx.quadraticCurveTo(cx - 20, cy + 4, cx - 23, cy + 9);
+    ctx.quadraticCurveTo(cx - 27, cy + 4, cx - 24, cy - 4);
+    ctx.fill();
+  }
+  // both hands pressed to the glass: she is holding the vault, and you
+  for (const hx of [cx - 52, cx + 24]) {
+    ctx.fillStyle = oil > 0 ? 'rgba(242,213,184,0.92)' : 'rgba(143,163,171,0.9)';
+    ctx.beginPath(); ctx.ellipse(hx, cy + 40, 10, 13, hx < cx ? 0.4 : -0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(28,20,16,0.55)'; ctx.lineWidth = 1.8;
+    for (let finger = -1; finger <= 1; finger++) {
+      ctx.beginPath();
+      ctx.moveTo(hx + finger * 6, cy + 32);
+      ctx.lineTo(hx + finger * 7, cy + 22);
+      ctx.stroke();
+    }
+  }
+  // her arm out to the lamp
+  ctx.strokeStyle = '#0d2b3a'; ctx.lineWidth = 11;
+  ctx.beginPath(); ctx.moveTo(cx + 4, cy + 34); ctx.lineTo(lampX - 6, lampY + 4); ctx.stroke();
+  ctx.fillStyle = oil > 0 ? '#f2d5b8' : '#8fa3ab';
+  ctx.beginPath(); ctx.arc(lampX - 8, lampY + 2, 6, 0, Math.PI * 2); ctx.fill();
+  // the lamp itself, flame sized by pips
+  ctx.strokeStyle = '#c9973f'; ctx.lineWidth = 3.2;
+  ctx.strokeRect(lampX - 11, lampY - 14, 22, 30);
+  ctx.beginPath(); ctx.moveTo(lampX - 11, lampY - 14); ctx.quadraticCurveTo(lampX, lampY - 26, lampX + 11, lampY - 14); ctx.stroke();
+  ctx.fillStyle = oil > 0 ? '#ffe9a8' : '#33555f';
+  ctx.beginPath(); ctx.arc(lampX, lampY + 2, oil > 0 ? 6 + oil * 0.9 : 3.4, 0, Math.PI * 2); ctx.fill();
+  if (oil > 0) { // flame teardrop, always pointing at her sky
+    ctx.fillStyle = 'rgba(255,190,110,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(lampX, lampY - 8 - oil);
+    ctx.quadraticCurveTo(lampX + 6, lampY + 2, lampX, lampY + 7);
+    ctx.quadraticCurveTo(lampX - 6, lampY + 2, lampX, lampY - 8 - oil);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.strokeStyle = BRASS; ctx.lineWidth = 10;
+  ctx.beginPath(); ctx.arc(cx, cy, R + 3, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = GOLD;
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6 + view.time * 0.00002;
+    ctx.beginPath(); ctx.arc(cx + Math.cos(a) * (R + 3), cy + Math.sin(a) * (R + 3), 4, 0, Math.PI * 2); ctx.fill();
+  }
+  uprightLabel(ctx, view, cx, cy + R + 20,
+    oil > 0
+      ? (state.flags.keyStage === 1 && !state.flags.keyTaken ? `WREN · ${oil} PIPS` : `WREN · ${oil} PIPS — HOLD ON`)
+      : 'WREN · DARK — KNOCKING', {
+      size: 13, color: oil > 0 ? '#ffe9a8' : '#e8a0a0',
+    });
 }
 
 function drawClueChart(ctx, state, view) {
@@ -426,11 +793,11 @@ function drawClueChart(ctx, state, view) {
   });
   ctx.fillStyle = MIST;
   ctx.font = 'italic 10px Georgia, serif';
-  ctx.fillText('hidden in plain sight', spot.x, y + 68);
+  ctx.fillText(state.flags.lensRead ? `lens code ${state.config.keypadCode}` : 'hidden in plain sight', spot.x, y + 68);
   ctx.textAlign = 'left';
 }
 
-function drawSafe(ctx, state) {
+function drawSafe(ctx, state, view) {
   const s = FURNITURE.safe;
   ctx.fillStyle = '#23343d';
   ctx.strokeStyle = BRASS; ctx.lineWidth = 3.4;
@@ -438,11 +805,8 @@ function drawSafe(ctx, state) {
   if (state.flags.safeOpen) {
     ctx.fillStyle = '#07181e';
     roundRect(ctx, s.x + 14, s.y + 14, s.w - 28, s.h - 28, 9); ctx.fill();
-    ctx.fillStyle = GOLD; ctx.font = 'bold 15px Georgia, serif'; ctx.textAlign = 'center';
-    ctx.fillText('SAFE · OPEN', s.x + 56, s.y + 42);
-    ctx.fillStyle = MIST; ctx.font = 'italic 13px Georgia, serif';
-    ctx.fillText('the crank was here', s.x + 56, s.y + 66);
-    ctx.textAlign = 'left';
+    uprightLabel(ctx, view, s.x + 56, s.y + 40, 'SAFE · OPEN', { size: 14, color: GOLD });
+    uprightLabel(ctx, view, s.x + 56, s.y + 112, 'the crank was here', { size: 12, color: MIST });
     ctx.fillStyle = '#31454f';
     ctx.strokeStyle = GOLD; ctx.lineWidth = 2.6;
     roundRect(ctx, s.x + s.w - 18, s.y + 8, 26, s.h - 16, 8); ctx.fill(); ctx.stroke();
@@ -461,16 +825,14 @@ function drawSafe(ctx, state) {
       ctx.stroke();
     }
     drawDialSymbol(ctx, 'gear', cx, cy, 34, GOLD);
-    ctx.fillStyle = INK; ctx.font = 'bold 15px Georgia, serif'; ctx.textAlign = 'center';
-    ctx.fillText('SAFE · DIAL LOCK', cx, s.y + s.h - 16);
-    ctx.textAlign = 'left';
+    uprightLabel(ctx, view, cx, s.y + s.h - 18, 'SAFE · DIAL LOCK', { size: 13 });
   }
 }
 
 function drawDeskDrawerChest(ctx, state, view) {
   const d = FURNITURE.desk;
   const rug = FURNITURE.rug;
-  ctx.fillStyle = '#7a2e35';
+  ctx.fillStyle = state.config.theme.rug;
   roundRect(ctx, rug.x, rug.y, rug.w, rug.h, 8); ctx.fill();
   ctx.strokeStyle = GOLD; ctx.lineWidth = 2;
   roundRect(ctx, rug.x + 7, rug.y + 5, rug.w - 14, rug.h - 10, 6); ctx.stroke();
@@ -488,9 +850,7 @@ function drawDeskDrawerChest(ctx, state, view) {
   ctx.fillRect(chx, chy, ch.w, 15);
   ctx.fillStyle = GOLD;
   ctx.fillRect(chx + ch.w / 2 - 9, chy + 13, 18, 20);
-  ctx.fillStyle = INK; ctx.font = 'bold 11px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText('HEAVY', chx + ch.w / 2, chy + 44);
-  ctx.textAlign = 'left';
+  uprightLabel(ctx, view, chx + ch.w / 2, chy + 50, 'HEAVY', { size: 11, pill: false });
   // desk + gravity drawer
   ctx.fillStyle = '#5c3d24';
   ctx.fillRect(d.x, d.y, d.w, 16);
@@ -504,10 +864,11 @@ function drawDeskDrawerChest(ctx, state, view) {
   roundRect(ctx, dr.x, dr.y + pull * 0.35, dr.w, dr.h, 8); ctx.fill(); ctx.stroke();
   ctx.strokeStyle = GOLD; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.arc(dr.x + dr.w / 2, dr.y + pull * 0.35 + 26, 10, 0, Math.PI); ctx.stroke();
-  ctx.fillStyle = INK; ctx.font = 'bold 12.5px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText(state.flags.drawerOpen ? 'GRAVITY DRAWER · OPEN' : 'DRAWER · SHUT FAST', dr.x + dr.w / 2, dr.y + pull * 0.35 + 46);
-  if (state.flags.drawerOpen && !state.flags.paperTaken) {
-    drawItemIcon(ctx, 'code-paper', dr.x + 30, dr.y + 22, 34);
+  uprightLabel(ctx, view, dr.x + dr.w / 2, dr.y + pull * 0.35 + 44,
+    state.flags.drawerOpen ? 'DRAWER · OPEN' : 'DRAWER', { size: 12 });
+  if (state.flags.drawerOpen && !state.flags.tokenTaken) {
+    drawItemIcon(ctx, 'iron-token', dr.x + 28, dr.y + 20, 36);
+    drawItemIcon(ctx, 'wren-note', dr.x + dr.w - 28, dr.y + 20, 36);
   }
   ctx.textAlign = 'left';
   // desk dressing: lamp, ledger, mug
@@ -518,7 +879,7 @@ function drawDeskDrawerChest(ctx, state, view) {
   ctx.fillStyle = GOLD;
   ctx.beginPath(); ctx.arc(d.x + d.w - 48, d.y - 24, 10, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#264653'; ctx.font = 'bold 10px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText('OIL', d.x + d.w - 48, d.y - 20);
+  ctx.fillText('W', d.x + d.w - 48, d.y - 20);
   ctx.textAlign = 'left';
 }
 
@@ -558,8 +919,6 @@ function drawCrankRing(ctx, state, view) {
     ctx.strokeStyle = GOLD; ctx.lineWidth = 2.4;
     ctx.strokeRect(cx - 13, cy - 13, 26, 26);
   }
-  ctx.fillStyle = INK; ctx.font = 'bold 12.5px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText(state.flags.crankInstalled ? 'CRANK · TURN ME' : 'GREAT RING', state.flags.crankInstalled ? cx - 26 : cx, cy + 84);
   ctx.textAlign = 'left';
 }
 
@@ -567,56 +926,89 @@ function drawDoorAndKeypad(ctx, state, view) {
   const d = FURNITURE.door;
   const cx = d.x + 82;
   const cy = d.y + 118;
+  const R = 74; // whole wheel in frame on every wall, cover included
   if (state.flags.doorOpen) {
-    const glow = ctx.createRadialGradient(cx, cy, 10, cx, cy, 150);
-    glow.addColorStop(0, 'rgba(255,244,200,0.95)');
-    glow.addColorStop(0.55, 'rgba(255,217,138,0.55)');
+    const glow = ctx.createRadialGradient(cx, cy, 10, cx, cy, 210);
+    glow.addColorStop(0, 'rgba(255,244,200,0.98)');
+    glow.addColorStop(0.5, 'rgba(255,217,138,0.6)');
     glow.addColorStop(1, 'rgba(255,217,138,0)');
     ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(cx, cy, 150, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff3cf';
-    ctx.beginPath(); ctx.arc(cx, cy, 76, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffe1a0';
-    ctx.beginPath();
-    ctx.moveTo(cx - 30, cy + 76); ctx.lineTo(cx + 70, cy + 76); ctx.lineTo(cx + 130, cy + 140); ctx.lineTo(cx - 90, cy + 140);
-    ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, 210, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.strokeStyle = '#7a5a24'; ctx.lineWidth = 17;
-  ctx.beginPath(); ctx.arc(cx, cy, 84, 0, Math.PI * 2); ctx.stroke();
+  // the doorway itself, counter-rotated like Wren: daylight and the
+  // ladder out are always upright, so an open door reads as a door —
+  // sky, rungs, and the swung wheel-door hinged open beside it
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-view.angle);
+  if (state.flags.doorOpen) {
+    const sky = ctx.createLinearGradient(0, -R, 0, R);
+    sky.addColorStop(0, '#bfe6f2');
+    sky.addColorStop(0.55, '#fff3cf');
+    sky.addColorStop(1, '#ffd98a');
+    ctx.fillStyle = sky;
+    ctx.beginPath(); ctx.arc(14, 0, R - 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    for (const [cloudX, cloudY, cloudR] of [[-6, -38, 15], [30, -28, 11], [8, -48, 10]]) {
+      ctx.beginPath(); ctx.arc(cloudX + 14, cloudY, cloudR, 0, Math.PI * 2); ctx.fill();
+    }
+    // ladder rungs climbing out into the light
+    ctx.strokeStyle = '#5c3d24'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-2, R - 6); ctx.lineTo(-2, -R + 16); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(34, R - 6); ctx.lineTo(34, -R + 16); ctx.stroke();
+    ctx.lineWidth = 5;
+    for (let rung = 0; rung < 6; rung++) {
+      const ry = R - 18 - rung * 22;
+      ctx.beginPath(); ctx.moveTo(-2, ry); ctx.lineTo(34, ry); ctx.stroke();
+    }
+    // the swung-open wheel door, hinged at the left, spokes and all
+    ctx.save();
+    ctx.translate(-R - 4, 10);
+    ctx.scale(0.46, 0.92);
+    ctx.fillStyle = '#1d4a56';
+    ctx.beginPath(); ctx.arc(0, 0, R - 6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = GOLD; ctx.lineWidth = 6; ctx.stroke();
+    ctx.strokeStyle = 'rgba(201,151,63,0.8)'; ctx.lineWidth = 4;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 18, Math.sin(a) * 18);
+      ctx.lineTo(Math.cos(a) * (R - 12), Math.sin(a) * (R - 12));
+      ctx.stroke();
+    }
+    ctx.fillStyle = BRASS;
+    ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#7a5a24';
+    ctx.fillRect(-R + 2, -34, 12, 20);
+    ctx.fillRect(-R + 2, 16, 12, 20);
+  }
+  ctx.restore();
+  ctx.strokeStyle = '#7a5a24'; ctx.lineWidth = 15;
+  ctx.beginPath(); ctx.arc(cx, cy, R + 4, 0, Math.PI * 2); ctx.stroke();
   ctx.strokeStyle = GOLD; ctx.lineWidth = 5;
-  ctx.beginPath(); ctx.arc(cx, cy, 84, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, R + 4, 0, Math.PI * 2); ctx.stroke();
   if (!state.flags.doorOpen) {
     ctx.fillStyle = '#1d4a56';
-    ctx.beginPath(); ctx.arc(cx, cy, 76, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, R - 4, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(201,151,63,0.65)'; ctx.lineWidth = 3;
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI) / 4;
       ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * 24, cy + Math.sin(a) * 24);
-      ctx.lineTo(cx + Math.cos(a) * 74, cy + Math.sin(a) * 74);
+      ctx.moveTo(cx + Math.cos(a) * 22, cy + Math.sin(a) * 22);
+      ctx.lineTo(cx + Math.cos(a) * (R - 8), cy + Math.sin(a) * (R - 8));
       ctx.stroke();
     }
-    ctx.beginPath(); ctx.arc(cx, cy, 48, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, 44, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = BRASS;
-    ctx.beginPath(); ctx.arc(cx, cy, 23, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, 22, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#07181e';
     ctx.beginPath(); ctx.arc(cx, cy - 4, 7, 0, Math.PI * 2); ctx.fill();
     ctx.fillRect(cx - 3.4, cy - 2, 6.8, 15);
-  } else {
-    ctx.save();
-    ctx.translate(cx - 62, cy + 6);
-    ctx.fillStyle = 'rgba(29,74,86,0.94)';
-    ctx.beginPath(); ctx.arc(0, 0, 74, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = GOLD; ctx.lineWidth = 4; ctx.stroke();
-    ctx.strokeStyle = 'rgba(201,151,63,0.55)'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.stroke();
-    ctx.restore();
-    ctx.fillStyle = '#fff3cf';
-    ctx.beginPath(); ctx.arc(cx + 16, cy, 62, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.fillStyle = state.flags.doorOpen ? '#5c3d24' : INK; ctx.font = 'bold 16px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText(state.flags.doorOpen ? 'EXIT · OPEN' : 'ROUND DOOR · EXIT', cx, cy + 116);
-  ctx.textAlign = 'left';
+  uprightLabel(ctx, view, cx, cy + R + 24,
+    state.flags.doorOpen ? 'EXIT · OPEN — CLIMB' : state.flags.winchCharged ? 'DOOR · WINCH CHARGED' : 'CEILING DOOR · EXIT',
+    { size: 15, color: state.flags.doorOpen ? '#ffe9a8' : INK });
   // keypad beside the door
   const k = FURNITURE.keypad;
   ctx.fillStyle = TEAL_DARK;
@@ -634,9 +1026,7 @@ function drawDoorAndKeypad(ctx, state, view) {
       roundRect(ctx, k.x + 5 + c * 10, k.y + 28 + r * 15, 8, 11, 2.4); ctx.fill(); ctx.stroke();
     }
   }
-  ctx.fillStyle = GOLD; ctx.font = 'bold 9px Georgia, serif';
-  ctx.fillText('KEYPAD', k.x + k.w / 2 + 2, k.y + k.h + 15);
-  ctx.textAlign = 'left';
+  uprightLabel(ctx, view, k.x + k.w / 2, k.y - 12, 'KEYPAD', { size: 10, color: GOLD });
 }
 
 function drawLooseObject(ctx, item) {
@@ -644,6 +1034,7 @@ function drawLooseObject(ctx, item) {
   ctx.save();
   ctx.translate(item.x, item.y);
   ctx.rotate(item.angle);
+  ctx.scale(1.3, 1.3);
   ctx.fillStyle = def.color;
   ctx.strokeStyle = 'rgba(6,22,28,0.6)';
   ctx.lineWidth = 1.8;
@@ -673,6 +1064,57 @@ function drawLooseObject(ctx, item) {
   ctx.restore();
 }
 
+
+// The counterweight scale on its ceiling beam, with the lens cage beside
+// it. Upright it hangs; upside-down it stands on the floor and can weigh.
+function drawScale(ctx, state, view) {
+  const s = FURNITURE.scale;
+  const cx = s.x + s.w / 2;
+  const beamY = s.y + 28;
+  const tip = state.flags.scaleOpen ? 0 : Math.sin(view.time * 0.0016) * 0.045;
+  ctx.strokeStyle = '#7a5a24'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cx, s.y - 4); ctx.lineTo(cx, beamY); ctx.stroke();
+  ctx.fillStyle = BRASS;
+  ctx.beginPath(); ctx.arc(cx, beamY, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.save();
+  ctx.translate(cx, beamY);
+  ctx.rotate(tip);
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(-62, 0); ctx.lineTo(62, 0); ctx.stroke();
+  for (const side of [-1, 1]) {
+    const px = side * 52;
+    ctx.strokeStyle = MIST; ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(px, 0); ctx.lineTo(px - 20, 32);
+    ctx.moveTo(px, 0); ctx.lineTo(px + 20, 32);
+    ctx.stroke();
+    ctx.fillStyle = '#7a5a24';
+    ctx.beginPath(); ctx.arc(px, 32, 23, 0.15 * Math.PI, 0.85 * Math.PI); ctx.fill();
+  }
+  if (state.flags.tokenTaken && !state.flags.scaleOpen) {
+    drawItemIcon(ctx, 'iron-token', -52, 24, 32);
+  }
+  ctx.fillStyle = '#264653'; ctx.strokeStyle = GOLD; ctx.lineWidth = 2.4;
+  roundRect(ctx, 34, 6, 36, 26, 6); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  // queued upright like every room label: never rotated, never covered
+  uprightLabel(ctx, view, cx + 52, beamY + 20, `OIL ${pumpPips(state)}→WREN`, { size: 10, color: '#ffe9a8' });
+  // lens cage under the beam: the prize, visible from the first frame
+  const cageX = cx;
+  const cageY = s.y + 80;
+  ctx.strokeStyle = BRASS; ctx.lineWidth = 2.6;
+  roundRect(ctx, cageX - 24, cageY - 20, 48, 40, 8); ctx.stroke();
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath(); ctx.moveTo(cageX + i * 14, cageY - 20); ctx.lineTo(cageX + i * 14, cageY + 20); ctx.stroke();
+  }
+  if (!state.flags.lensTaken) drawItemIcon(ctx, 'brass-lens', cageX, cageY, 34);
+  uprightLabel(ctx, view, cx, s.y - 6,
+    state.flags.scaleOpen
+      ? (state.flags.oilRoute === 'pump' ? 'SCALE · PUMPED TO WREN' : 'SCALE · OIL KEPT')
+      : 'SCALE · ROUTE THE OIL',
+    { size: 12, color: state.flags.oilRoute === 'keep' ? '#ffb27a' : INK });
+}
+
 function drawVault(ctx, state, view, meta) {
   // frame + orientation ticks
   ctx.fillStyle = '#081c24';
@@ -683,15 +1125,18 @@ function drawVault(ctx, state, view, meta) {
   ctx.save();
   roundRect(ctx, ROOM.x, ROOM.y, ROOM.size, ROOM.size, 14);
   ctx.clip();
+  labelQueue = []; // room labels flush upright + clamped after the turn
   ctx.save();
   ctx.translate(ROOM_CENTER.x, ROOM_CENTER.y);
   ctx.rotate(view.angle);
   ctx.translate(-ROOM.size / 2, -ROOM.size / 2);
-  drawRoomWalls(ctx, state, meta);
-  drawShelfAndCrates(ctx);
-  drawPorthole(ctx, view);
-  drawSafe(ctx, state);
+  drawRoomWalls(ctx, state, meta, view);
+  drawShelfAndCrates(ctx, state, view);
+  drawSandTank(ctx, state, view);
+  drawPorthole(ctx, state, view);
+  drawSafe(ctx, state, view);
   drawDeskDrawerChest(ctx, state, view);
+  drawScale(ctx, state, view);
   drawCrankRing(ctx, state, view);
   drawDoorAndKeypad(ctx, state, view);
   drawClueChart(ctx, state, view);
@@ -706,28 +1151,49 @@ function drawVault(ctx, state, view, meta) {
     ctx.setLineDash([]);
   }
   ctx.restore();
-  // loose objects live in screen space: gravity is always down for them
-  for (const item of view.loose) drawLooseObject(ctx, item);
-  // the fallen brass key, glinting on the new floor
-  if (state.flags.keyRevealed && !state.flags.keyTaken && view.keyEntity) {
-    const k = view.keyEntity;
-    const pulse = 0.6 + Math.sin(view.time * 0.006) * 0.4;
-    ctx.fillStyle = `rgba(233,196,106,${0.25 * pulse})`;
-    ctx.beginPath(); ctx.arc(k.x, k.y, 34, 0, Math.PI * 2); ctx.fill();
-    drawItemIcon(ctx, 'brass-key', k.x, k.y, 54);
-    ctx.fillStyle = INK; ctx.font = 'bold 14px Georgia, serif'; ctx.textAlign = 'center';
-    ctx.fillText('BRASS KEY', k.x, k.y + 38);
-    ctx.textAlign = 'left';
+  // daylight shaft in screen space when the door stands open: from the
+  // door's real screen position, pouring down into the room
+  if (state.flags.doorOpen) {
+    const doorScreen = roomToScreen(FURNITURE.door.x + 82, FURNITURE.door.y + 118, view.angle);
+    // contrast shaft: dark room, white-gold wedge with hard bright edges
+    // and a hot core, so the daylight reads in one still frame
+    const shaftGrad = ctx.createLinearGradient(doorScreen.x, doorScreen.y, doorScreen.x, ROOM.y + ROOM.size);
+    shaftGrad.addColorStop(0, 'rgba(255,248,220,0.78)');
+    shaftGrad.addColorStop(0.5, 'rgba(255,230,160,0.42)');
+    shaftGrad.addColorStop(1, 'rgba(255,217,138,0.10)');
+    ctx.fillStyle = shaftGrad;
+    ctx.beginPath();
+    ctx.moveTo(doorScreen.x - 58, doorScreen.y + 30);
+    ctx.lineTo(doorScreen.x + 82, doorScreen.y + 30);
+    ctx.lineTo(doorScreen.x + 196, ROOM.y + ROOM.size);
+    ctx.lineTo(doorScreen.x - 196, ROOM.y + ROOM.size);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,244,200,0.85)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(doorScreen.x - 58, doorScreen.y + 30);
+    ctx.lineTo(doorScreen.x - 196, ROOM.y + ROOM.size);
+    ctx.moveTo(doorScreen.x + 82, doorScreen.y + 30);
+    ctx.lineTo(doorScreen.x + 196, ROOM.y + ROOM.size);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,252,235,0.95)';
+    for (let i = 0; i < 34; i++) {
+      const t = ((i * 37) % 100) / 100;
+      const sx = doorScreen.x - 44 + ((i * 53) % 120) + (t - 0.35) * 150;
+      const sy = doorScreen.y + 50 + t * (ROOM.y + ROOM.size - doorScreen.y - 70);
+      ctx.beginPath(); ctx.arc(sx, sy, 2 + (i % 3), 0, Math.PI * 2); ctx.fill();
+    }
   }
-  // hanging lamp: swings against the turn, always upright
-  const lampX = ROOM_CENTER.x + 168 + Math.sin(view.lampSwing) * 90;
+  // hanging lamp: swings against the turn, always upright — drawn
+  // before the labels so it can never cover a word
+  const lampX = ROOM_CENTER.x - 198 + Math.sin(view.lampSwing) * 90;
   const lampY = ROOM.y + 108 + Math.cos(view.lampSwing) * 8;
   ctx.strokeStyle = '#3d2c14'; ctx.lineWidth = 3.4;
-  ctx.beginPath(); ctx.moveTo(ROOM_CENTER.x + 168, ROOM.y); ctx.lineTo(lampX, lampY - 16); ctx.stroke();
-  const glow = ctx.createRadialGradient(lampX, lampY, 4, lampX, lampY, 190);
-  glow.addColorStop(0, state.oil <= 3 ? 'rgba(255,190,110,0.28)' : 'rgba(255,220,150,0.34)');
-  glow.addColorStop(1, 'rgba(255,220,150,0)');
-  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.moveTo(ROOM_CENTER.x - 198, ROOM.y); ctx.lineTo(lampX, lampY - 16); ctx.stroke();
+  const lampGlow = ctx.createRadialGradient(lampX, lampY, 4, lampX, lampY, 190);
+  lampGlow.addColorStop(0, state.wrenOil <= 2 ? 'rgba(255,190,110,0.20)' : 'rgba(255,220,150,0.34)');
+  lampGlow.addColorStop(1, 'rgba(255,220,150,0)');
+  ctx.fillStyle = lampGlow;
   ctx.fillRect(ROOM.x, ROOM.y, ROOM.size, ROOM.size);
   ctx.fillStyle = BRASS;
   ctx.beginPath();
@@ -735,9 +1201,128 @@ function drawVault(ctx, state, view, meta) {
   ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#ffe9a8';
   ctx.beginPath(); ctx.arc(lampX, lampY + 12, 9, 0, Math.PI * 2); ctx.fill();
-  if (state.oil <= 3) {
-    ctx.fillStyle = `rgba(3,10,14,${0.34 - state.oil * 0.07})`;
+  if (state.wrenOil <= 2) {
+    ctx.fillStyle = `rgba(3,10,14,${0.42 - state.wrenOil * 0.1})`;
     ctx.fillRect(ROOM.x, ROOM.y, ROOM.size, ROOM.size);
+  }
+  // loose objects live in screen space: gravity is always down for them
+  for (const item of view.loose) drawLooseObject(ctx, item);
+  // rotation juice: dust raining off the beams and a visual-sound ring
+  // with its word — the turn you can hear in a screenshot
+  const juiceT = view.juiceFrozen ?? (view.juiceWord ? (view.time - view.juiceAt) / 900 : 1);
+  if (view.juiceWord && juiceT < 1) {
+    ctx.fillStyle = 'rgba(224,185,106,0.8)';
+    for (let i = 0; i < 46; i++) {
+      const dx = ROOM.x + ((i * 97) % ROOM.size);
+      const dy = ROOM.y + ((i * 61 + juiceT * 340) % ROOM.size);
+      ctx.beginPath(); ctx.arc(dx, dy, 1.6 + (i % 3), 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(224,185,106,0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(dx, dy - 16); ctx.lineTo(dx, dy - 3); ctx.stroke();
+    }
+    const ringR = 60 + juiceT * 210;
+    ctx.strokeStyle = `rgba(255,233,168,${0.85 * (1 - juiceT)})`;
+    ctx.lineWidth = 7 - juiceT * 4;
+    ctx.beginPath(); ctx.arc(ROOM_CENTER.x, ROOM_CENTER.y, ringR, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = `rgba(201,151,63,${0.6 * (1 - juiceT)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(ROOM_CENTER.x, ROOM_CENTER.y, ringR * 0.72, 0, Math.PI * 2); ctx.stroke();
+  }
+  flushLabels(ctx, view);
+  // the visual-sound word rides above the labels, top-left of the room
+  const juiceWordT = view.juiceFrozen ?? (view.juiceWord ? (view.time - view.juiceAt) / 900 : 1);
+  if (view.juiceWord && juiceWordT < 1) {
+    ctx.save();
+    ctx.translate(ROOM.x + 104, ROOM.y + 42);
+    ctx.rotate(-0.06);
+    ctx.font = 'bold 32px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = 'rgba(6,18,22,0.92)';
+    ctx.strokeText(view.juiceWord, 0, 0);
+    ctx.fillStyle = '#ffe9a8';
+    ctx.fillText(view.juiceWord, 0, 0);
+    ctx.restore();
+    ctx.textAlign = 'left';
+  }
+  // THE BRASS KEY, hero of the frame: between its two falls it is the
+  // biggest, brightest thing in the vault — falling with long streaks,
+  // or waiting on its ledge with the leap's price written under it.
+  if (state.flags.keyStage > 0 && !state.flags.keyTaken && view.keyEntity) {
+    const k = view.keyEntity;
+    const onLedge = state.flags.keyStage === 1 && k.y >= ROOM.y + 186;
+    const pulse = 0.8 + Math.sin(view.time * 0.006) * 0.2;
+    // motion streaks: thick tapered ribbons with a dark outline and a
+    // white-gold core — the fall must read at thumbnail size, in one
+    // still frame, against any wall the theme throws behind it
+    for (const [dx, len, w] of [[-68, 128, 9], [-36, 172, 12], [0, 196, 14], [36, 172, 12], [68, 128, 9]]) {
+      const topY = Math.max(ROOM.y + 8, k.y - 40 - len);
+      const botY = k.y - 34;
+      ctx.fillStyle = `rgba(6,18,22,${0.55 * pulse})`;
+      ctx.beginPath();
+      ctx.moveTo(k.x + dx - 2, topY);
+      ctx.lineTo(k.x + dx + 2, topY);
+      ctx.lineTo(k.x + dx + w / 2 + 4, botY);
+      ctx.lineTo(k.x + dx - w / 2 - 4, botY);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = `rgba(255,233,168,${0.92 * pulse})`;
+      ctx.beginPath();
+      ctx.moveTo(k.x + dx - 1.5, topY);
+      ctx.lineTo(k.x + dx + 1.5, topY);
+      ctx.lineTo(k.x + dx + w / 2, botY);
+      ctx.lineTo(k.x + dx - w / 2, botY);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = `rgba(255,252,235,${0.95 * pulse})`;
+      ctx.beginPath();
+      ctx.moveTo(k.x + dx - 1, topY + len * 0.35);
+      ctx.lineTo(k.x + dx + 1, topY + len * 0.35);
+      ctx.lineTo(k.x + dx + w / 4, botY);
+      ctx.lineTo(k.x + dx - w / 4, botY);
+      ctx.closePath(); ctx.fill();
+    }
+    const halo = ctx.createRadialGradient(k.x, k.y, 6, k.x, k.y, 104);
+    halo.addColorStop(0, `rgba(255,240,196,${0.55 * pulse})`);
+    halo.addColorStop(1, 'rgba(255,217,138,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(k.x, k.y, 104, 0, Math.PI * 2); ctx.fill();
+    if (onLedge) {
+      // the ledge itself, with sand heaped under it or bare iron showing
+      ctx.fillStyle = '#5c3d24';
+      ctx.strokeStyle = GOLD; ctx.lineWidth = 2.6;
+      roundRect(ctx, k.x - 96, k.y + 52, 192, 15, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#7a5230';
+      ctx.fillRect(k.x - 96, k.y + 52, 192, 5);
+      if (sandCushioned(state)) {
+        ctx.fillStyle = '#e0b96a';
+        ctx.beginPath();
+        ctx.moveTo(k.x - 84, k.y + 52);
+        ctx.quadraticCurveTo(k.x, k.y + 16, k.x + 84, k.y + 52);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+    ctx.save();
+    ctx.translate(k.x, k.y);
+    ctx.rotate(-0.55);
+    // dark outline pass so the brass reads against any wall
+    ctx.shadowColor = 'rgba(6,18,22,0.85)';
+    ctx.shadowBlur = 14;
+    drawItemIcon(ctx, 'brass-key', 0, 0, 176);
+    ctx.shadowBlur = 0;
+    drawItemIcon(ctx, 'brass-key', 0, 0, 176);
+    ctx.restore();
+    const keyLabel = state.flags.keyStage === 1
+      ? `LEAP FOR THE KEY? −${leapOilCost(state)} PIP${leapOilCost(state) === 1 ? '' : 'S'}${sandCushioned(state) ? ' · SAND CUSHION' : ' · BARE IRON'}`
+      : 'BRASS KEY — SECOND FALL';
+    ctx.font = 'bold 16px Georgia, serif'; ctx.textAlign = 'center';
+    const labelW = ctx.measureText(keyLabel).width + 30;
+    const labelX = Math.min(ROOM.x + ROOM.size - labelW / 2 - 6, Math.max(ROOM.x + labelW / 2 + 6, k.x + (onLedge ? 44 : 0)));
+    ctx.fillStyle = 'rgba(7,24,30,0.88)';
+    ctx.strokeStyle = GOLD; ctx.lineWidth = 2.2;
+    roundRect(ctx, labelX - labelW / 2, k.y + (onLedge ? 76 : 66), labelW, 32, 10);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffe9a8';
+    ctx.fillText(keyLabel, labelX, k.y + (onLedge ? 97 : 87));
+    ctx.textAlign = 'left';
   }
   ctx.restore();
   // corner bolts on the frame
@@ -757,14 +1342,25 @@ function drawEscapeOverlay(ctx, state, view, meta) {
   ctx.fillText('ESCAPED!', 640, 268);
   ctx.fillStyle = INK;
   ctx.font = '20px Georgia, serif';
-  ctx.fillText('You step out over what used to be the ceiling.', 640, 306);
+  ctx.fillText('You climb out through the ceiling, toward Wren.', 640, 306);
   ctx.font = '18px Georgia, serif';
   ctx.fillStyle = MIST;
-  ctx.fillText(`Run ${state.run} · seed ${state.seed} · ${state.rotations} turns · ${formatClock(elapsedSeconds(state))} · oil left ${state.oil}`, 640, 344);
+  ctx.fillText(`Run ${state.run} · seed ${state.seed} · ${state.rotations} turns · ${formatClock(elapsedSeconds(state))} · Wren's lamp ${state.wrenOil} pips`, 640, 344);
   ctx.fillText(`Escapes ${meta.escapes} · scratches on the wall ${meta.scratches}`, 640, 374);
   ctx.fillStyle = '#ffe9a8';
   ctx.font = 'italic 17px Georgia, serif';
-  ctx.fillText('The next vault is already turning. A new seed, a new chart.', 640, 410);
+  ctx.textAlign = 'center'; wrapText(ctx, endingLine(state), 420, 398, 440, 22, 2); ctx.textAlign = 'center';
+  ctx.fillStyle = MIST;
+  ctx.font = 'italic 14.5px Georgia, serif';
+  wrapText(ctx, storyLine(state), 420, 446, 440, 18, 1);
+  const earned = featsFor(state)
+    .map((id) => FEAT_DEFS.find((feat) => feat.id === id)?.label)
+    .filter(Boolean);
+  if (earned.length) {
+    ctx.fillStyle = GOLD;
+    ctx.font = 'bold 14px Georgia, serif';
+    ctx.fillText(`FEATS: ${earned.join(' · ')}`, 640, 472 - 14);
+  }
   drawButton(ctx, UI_BUTTONS.nextRun, view, true, null);
   ctx.textAlign = 'left';
 }
@@ -773,7 +1369,7 @@ export function drawScene(ctx, state, view, meta) {
   drawBackdrop(ctx, view);
   drawTopHud(ctx, state);
   drawLeftPanel(ctx, state, meta);
-  drawRightPanel(ctx, state, view);
+  drawRightPanel(ctx, state, view, meta);
   drawVault(ctx, state, view, meta);
   drawInventoryBar(ctx, state, view);
   for (const p of view.particles) {
@@ -784,6 +1380,7 @@ export function drawScene(ctx, state, view, meta) {
   ctx.globalAlpha = 1;
   if (view.panel === 'dial') drawDialPanel(ctx, state, view);
   if (view.panel === 'keypad') drawKeypadPanel(ctx, state, view);
+  if (view.panel === 'scale') drawScalePanel(ctx, state, view);
   if (state.flags.escaped) drawEscapeOverlay(ctx, state, view, meta);
   if (view.tooltip && !state.flags.escaped) {
     ctx.font = 'bold 15px Georgia, serif';

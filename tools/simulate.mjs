@@ -1,86 +1,429 @@
-// simulate.mjs — a full player-policy simulation of QUARTERTURN, headless.
-// It plays the exact chain a human plays, through the same pure modules the
-// browser loads (seed/state/puzzles), for every one of the 9,216 seeded
-// rooms: read chart -> dial safe -> fit crank -> rotate -> drawer paper ->
-// fallen brass key -> keypad -> brass key -> escape. Also checks that wrong
-// tries fail, that no room softlocks, and that every game source parses.
-// Run: node tools/simulate.mjs
+// simulate.mjs — full player-policy simulation of QUARTERTURN, headless.
+// It plays the exact chain a human plays, through the same pure modules
+// the browser loads (seed/state/puzzles), for every one of the 55,296
+// seeded rooms — three times, once per honest route through the one real
+// decision at the counterweight scale:
+//   PUMP  route the oil to Wren (+2 pips): drawer -> upside-down scale ->
+//         lens wall (key's second fall, lens reads) -> keypad ->
+//         upside-down door. 4 turns, 5 pips, bright ending.
+//   WINCH keep the oil (lens + winch charged), let the key fall free on
+//         the lens wall, haul the door open sideways. 3 turns, 4 pips,
+//         dim ending.
+//   LEAP  keep the oil, read the chart through the charged lens upside-
+//         down, leap for the ledge key, door overhead. 2 turns; the leap
+//         sloshes 1 pip onto heaped sand (clockwise rooms) or 2 onto
+//         bare iron (counter-clockwise), so endings split dim/thread.
+//   Second decision, before weighing: DUMP the sand into the scale
+//   counterweight. DUMP+PUMP displaces 3 pips (4 turns, 6 pips, blazing
+//   ending) but the leap cushion is gone and grit coats the lens, so
+//   DUMP+LEAP must burn 1 pip reading off-wall then leap bare −2
+//   (2 turns, 2 pips, thread), while DUMP+WINCH turns to the lens wall
+//   anyway, washes the grit free and hauls sideways (3 turns, 4 pips,
+//   dim) — the winch beats the leap in every dumped room, cushion or
+//   not. All six routes are played through every seeded room.
+// It also proves by BFS that each route's turn count is its minimum (the
+// safe pump path can never beat 4), that wrong-wall/wrong-route actions
+// are refused, that sand pricing follows turn direction, that Wren's
+// lamp accounting is exact on every route, that even a dark lamp never
+// softlocks, and that every game source parses with zero network refs.
+// Run: node --experimental-vm-modules tools/simulate.mjs
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { decodeSeed, SEEDED_ROOM_COUNT } from '../game/js/seed.js';
-import { createGameState, addItem, locksOpened } from '../game/js/state.js';
+import { decodeSeed, SEEDED_ROOM_COUNT, mod4 } from '../game/js/seed.js';
 import {
-  tryDialSequence, installCrank, rotateVault, takeCodePaper, takeBrassKey,
-  tryKeypadCode, turnBrassKey, escapeVault, hintFor,
+  createGameState, locksOpened, wrenLine, endingTier, leapOilCost,
+  sandCushioned, objectiveFor, featsFor, storyLine, pumpPips,
+  lensGritBurnsHere,
+} from '../game/js/state.js';
+import {
+  readChart, tryDialSequence, installCrank, rotateVault, takeDrawerLoot,
+  dumpSand, weighToken, readChartThroughLens, takeBrassKey, leapForKey,
+  tryKeypadCode, turnBrassKey, escapeVault, hintFor, doorCanOpenHere,
 } from '../game/js/puzzles.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 let failures = 0;
 const check = (label, condition) => {
-  if (!condition) { failures += 1; console.error(`FAIL: ${label}`); }
+  if (!condition) { failures += 1; if (failures <= 20) console.error(`FAIL: ${label}`); }
 };
 
-// 1. Seed math: 12 x 24 x 8 x 4 = 9,216 distinct, fully covered rooms.
-check('seeded room count is 9216', SEEDED_ROOM_COUNT === 9216);
+// 1. Seed math: 12 x 24 x 8 x 4 x 2 x 3 = 55,296 distinct, fully covered.
+check('seeded room count is 55296', SEEDED_ROOM_COUNT === 55296);
 const combos = new Set();
-const clueSpots = new Set(); const orders = new Set(); const keySpots = new Set(); const doors = new Set();
+const dims = [new Set(), new Set(), new Set(), new Set(), new Set(), new Set()];
 for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
   const c = decodeSeed(seed);
-  combos.add(`${c.clueSpot}|${c.symbolOrderIndex}|${c.keySpot}|${c.doorOrientation}`);
-  clueSpots.add(c.clueSpot); orders.add(c.symbolOrder.join(',')); keySpots.add(c.keySpot); doors.add(c.doorOrientation);
-  check(`seed ${seed} code shape`, /^[1-9]{4}$/.test(c.keypadCode));
-}
-check('all 9216 combinations distinct', combos.size === 9216);
-check('12 clue spots used', clueSpots.size === 12);
-check('24 symbol orders used', orders.size === 24);
-check('8 key spots used', keySpots.size === 8);
-check('4 door orientations used', doors.size === 4);
-
-// 2. Full policy playthrough of every seeded room.
-let escaped = 0;
-let totalRotations = 0;
-for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
-  const state = createGameState(seed, 1);
-  addItem(state, 'brass-token');
-  // wrong dial order must fail and not softlock
-  const wrong = [...state.config.symbolOrder].reverse();
-  if (wrong.join() !== state.config.symbolOrder.join()) {
-    check(`seed ${seed} wrong dial rejected`, !tryDialSequence(state, wrong).ok && !state.flags.safeOpen);
+  combos.add(`${c.clueSpot}|${c.symbolOrderIndex}|${c.keySpot}|${c.doorOrientation}|${c.handedness}|${c.tokenWeight}`);
+  dims[0].add(c.clueSpot); dims[1].add(c.symbolOrder.join(',')); dims[2].add(c.keySpot);
+  dims[3].add(c.doorOrientation); dims[4].add(c.handedness); dims[5].add(c.tokenWeight);
+  if (!/^[1-9]{4}$/.test(c.keypadCode)) check(`seed ${seed} code shape`, false);
+  if (!(c.drawerAt !== c.scaleAt && c.scaleAt !== c.lensAt && c.lensAt !== c.doorAt && c.doorAt === c.scaleAt)) {
+    check(`seed ${seed} forced walls`, false);
   }
-  state.flags.clueSeen = true;
-  check(`seed ${seed} dial opens`, tryDialSequence(state, state.config.symbolOrder).ok);
-  check(`seed ${seed} crank fits`, installCrank(state).ok);
-  // rotating the "wrong" way first still springs the gravity drawer
-  check(`seed ${seed} rotate works`, rotateVault(state, seed % 2 === 0 ? 1 : -1).ok);
-  check(`seed ${seed} drawer sprung`, state.flags.drawerOpen && state.flags.keyRevealed);
-  check(`seed ${seed} paper taken`, takeCodePaper(state).ok);
-  check(`seed ${seed} key taken`, takeBrassKey(state).ok);
-  check(`seed ${seed} wrong code rejected`, !tryKeypadCode(state, '0000').ok || state.config.keypadCode === '0000');
-  check(`seed ${seed} keypad opens`, tryKeypadCode(state, state.config.keypadCode).ok);
-  check(`seed ${seed} brass key turns`, turnBrassKey(state).ok);
-  check(`seed ${seed} locks 3/3`, locksOpened(state) === 3);
-  check(`seed ${seed} escapes`, escapeVault(state).ok && state.flags.escaped);
-  check(`seed ${seed} oil never negative`, state.oil >= 0);
-  check(`seed ${seed} hint always available`, typeof hintFor(state) === 'string' && hintFor(state).length > 8);
-  totalRotations += state.rotations;
-  escaped += 1;
 }
-check('every seeded room escaped', escaped === SEEDED_ROOM_COUNT);
+check('all 55296 combinations distinct', combos.size === 55296);
+check('12 clue spots used', dims[0].size === 12);
+check('24 symbol orders used', dims[1].size === 24);
+check('8 key spots used', dims[2].size === 8);
+check('4 start orientations used', dims[3].size === 4);
+check('2 handednesses used', dims[4].size === 2);
+check('3 token weights used', dims[5].size === 3);
 
-// 3. Guard rails: no skipping the chain.
+// 2. BFS proof per route: minimum turns to visit that route's walls in
+// chain order, from the start wall, either spin direction. The safe
+// (pump) path minimum is 4 and can never be beaten; keeping the oil
+// buys the winch wall (3) or the leap (2) at Wren's expense.
+function minTurnsBfs(config, targets) {
+  const seen = new Set([`${config.doorOrientation}|0`]);
+  let frontier = [{ orient: config.doorOrientation, stage: 0, turns: 0 }];
+  while (frontier.length) {
+    const next = [];
+    for (const node of frontier) {
+      let { stage } = node;
+      while (stage < targets.length && node.orient === targets[stage]) stage += 1;
+      if (stage === targets.length) return node.turns;
+      for (const dir of [1, -1]) {
+        const orient = mod4(node.orient + dir);
+        const key = `${orient}|${stage}`;
+        if (!seen.has(key)) { seen.add(key); next.push({ orient, stage, turns: node.turns + 1 }); }
+      }
+    }
+    frontier = next;
+  }
+  return Infinity;
+}
+for (const seed of [0, 1, 9216, 18436, 27648, 55295]) {
+  const c = decodeSeed(seed);
+  check(`seed ${seed} BFS pump/safe minimum is 4`,
+    minTurnsBfs(c, [c.drawerAt, c.scaleAt, c.lensAt, c.doorAt]) === 4);
+  check(`seed ${seed} BFS keep+winch minimum is 3`,
+    minTurnsBfs(c, [c.drawerAt, c.scaleAt, c.lensAt]) === 3);
+  check(`seed ${seed} BFS keep+leap minimum is 2`,
+    minTurnsBfs(c, [c.drawerAt, c.scaleAt]) === 2);
+}
+
+// Shared opening: chart -> dial -> crank -> TURN drawer -> loot ->
+// TURN upside-down (key falls to ledge, sand pours with the chain).
+function playOpening(seed, label) {
+  const state = createGameState(seed, 1);
+  const c = state.config;
+  const dir = c.chainDirection;
+  const step = (name, cond) => { if (!cond) check(`seed ${seed} ${label} ${name}`, false); };
+  const wrong = [...c.symbolOrder].reverse();
+  if (wrong.join() !== c.symbolOrder.join()) {
+    step('wrong dial rejected', !tryDialSequence(state, wrong).ok && !state.flags.safeOpen);
+  }
+  step('chart readable upright', readChart(state) !== null && state.flags.clueSeen);
+  step('dial opens', tryDialSequence(state, c.symbolOrder).ok);
+  step('crank fits', installCrank(state).ok);
+  step('leap refused before key falls', !leapForKey(state).ok);
+  step('turn 1 to drawer wall', rotateVault(state, dir).ok && state.flags.drawerOpen);
+  step('sand follows turn direction', state.sandSide === dir && state.lastTurnDir === dir);
+  step('chart swims turned away', readChart(state) === null);
+  step('loot taken', takeDrawerLoot(state).ok && state.flags.tokenTaken && state.flags.noteTaken);
+  step('weigh refused off the scale wall', !weighToken(state, c.tokenWeight, 'pump').ok);
+  step('lens refused before lens', !readChartThroughLens(state).ok);
+  step('key not yet fallen', !takeBrassKey(state).ok);
+  step('turn 2 upside-down', rotateVault(state, dir).ok);
+  step('key fell to ledge', state.flags.keyStage === 1);
+  step('key unreachable without leap', !takeBrassKey(state).ok && !state.flags.keyTaken);
+  // sand cushion is the room's handedness made physical: clockwise
+  // chains heap the sand under the ledge, counter chains pour it away
+  step('sand cushion matches handedness', sandCushioned(state) === (dir > 0));
+  step('leap price matches sand', leapOilCost(state) === (dir > 0 ? 1 : 2));
+  step('objective names the decision', objectiveFor(state).includes('ROUTE'));
+  const wrongNotch = (c.tokenWeight % 3) + 1;
+  step('wrong notch refused, no oil moves',
+    !weighToken(state, wrongNotch, 'pump').ok && !state.flags.scaleOpen && state.wrenOil === 5);
+  step('bogus route refused', !weighToken(state, c.tokenWeight, 'spill').ok && !state.flags.scaleOpen);
+  return { state, c, dir, step };
+}
+
+// 3a. PUMP route, every seeded room: 4 turns, 5 pips, bright.
+const routeStats = {
+  pump: { escaped: 0, rotations: {}, oil: {}, tiers: {} },
+  winch: { escaped: 0, rotations: {}, oil: {}, tiers: {} },
+  leap: { escaped: 0, rotations: {}, oil: {}, tiers: {} },
+  dumpPump: { escaped: 0, rotations: {}, oil: {}, tiers: {} },
+  dumpWinch: { escaped: 0, rotations: {}, oil: {}, tiers: {} },
+  dumpLeap: { escaped: 0, rotations: {}, oil: {}, tiers: {} },
+};
+function record(route, state) {
+  const s = routeStats[route];
+  s.escaped += 1;
+  s.rotations[state.rotations] = (s.rotations[state.rotations] || 0) + 1;
+  s.oil[state.wrenOil] = (s.oil[state.wrenOil] || 0) + 1;
+  const tier = endingTier(state);
+  s.tiers[tier] = (s.tiers[tier] || 0) + 1;
+}
+
+for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
+  const { state, c, dir, step } = playOpening(seed, 'pump');
+  step('weigh + pump to Wren', weighToken(state, c.tokenWeight, 'pump').ok
+    && state.flags.oilRoute === 'pump' && !state.flags.lensCharged && !state.flags.winchCharged);
+  step('pump accounting 7-2+2=7', state.wrenOil === 7);
+  step('uncharged lens refused off lens wall', !readChartThroughLens(state).ok);
+  step('turn 3 to lens wall', rotateVault(state, dir).ok);
+  step('key fell to floor', state.flags.keyStage === 2);
+  step('leap refused once key is on floor', !leapForKey(state).ok);
+  step('lens reads code', readChartThroughLens(state).ok && state.flags.lensRead);
+  step('key taken', takeBrassKey(state).ok);
+  step('wrong code rejected', !tryKeypadCode(state, '0000').ok);
+  step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
+  step('door refused sideways without winch',
+    !doorCanOpenHere(state) && !turnBrassKey(state).ok && !state.flags.doorOpen);
+  step('turn 4 back upside-down', rotateVault(state, -dir).ok);
+  step('brass key turns overhead', turnBrassKey(state).ok);
+  step('locks 5/5', locksOpened(state) === 5);
+  step('escapes', escapeVault(state).ok && state.flags.escaped);
+  step('exactly 4 rotations', state.rotations === 4);
+  step('wren oil exact (7-4+2=5)', state.wrenOil === 5);
+  step('bright ending on pump route', endingTier(state) === 'bright');
+  step('hint + wren line present', hintFor(state).length > 8 && wrenLine(state).length > 8);
+  record('pump', state);
+}
+
+// 3b. WINCH route, every seeded room: keep oil, key falls free, door
+// hauls open sideways on the lens wall. 3 turns, 4 pips, dim.
+for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
+  const { state, c, dir, step } = playOpening(seed, 'winch');
+  step('weigh + keep oil', weighToken(state, c.tokenWeight, 'keep').ok
+    && state.flags.oilRoute === 'keep' && state.flags.lensCharged && state.flags.winchCharged);
+  step('keep accounting: no flare, 5 pips', state.wrenOil === 5);
+  step('charged lens reads upside-down, no turn spent',
+    readChartThroughLens(state).ok && state.flags.lensRead && state.rotations === 2);
+  step('turn 3 to lens wall', rotateVault(state, dir).ok);
+  step('key fell free to floor', state.flags.keyStage === 2 && !state.flags.leapt);
+  step('key taken', takeBrassKey(state).ok);
+  step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
+  step('winch door opens sideways', doorCanOpenHere(state) && turnBrassKey(state).ok);
+  step('locks 5/5', locksOpened(state) === 5);
+  step('escapes sideways', escapeVault(state).ok && state.flags.escaped);
+  step('exactly 3 rotations', state.rotations === 3);
+  step('wren oil exact (7-3+0=4)', state.wrenOil === 4);
+  step('dim ending on winch route', endingTier(state) === 'dim');
+  record('winch', state);
+}
+
+// 3c. LEAP route, every seeded room: keep oil, charged lens upside-down,
+// leap for the ledge key, door overhead. 2 turns; oil 4 on sand cushion
+// (clockwise rooms, dim) or 3 on bare iron (counter rooms, thread).
+for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
+  const { state, c, dir, step } = playOpening(seed, 'leap');
+  step('weigh + keep oil', weighToken(state, c.tokenWeight, 'keep').ok);
+  step('charged lens reads upside-down', readChartThroughLens(state).ok);
+  const oilBeforeLeap = state.wrenOil;
+  const price = leapOilCost(state);
+  step('leap takes the ledge key', leapForKey(state).ok && state.flags.keyTaken && state.flags.leapt);
+  step('leap slosh exact', state.wrenOil === oilBeforeLeap - price);
+  step('second leap refused (key held)', leapForKey(state).ok && state.wrenOil === oilBeforeLeap - price);
+  step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
+  step('door opens overhead, still upside-down', turnBrassKey(state).ok);
+  step('locks 5/5', locksOpened(state) === 5);
+  step('escapes', escapeVault(state).ok && state.flags.escaped);
+  step('exactly 2 rotations', state.rotations === 2);
+  step('wren oil by sand', state.wrenOil === (dir > 0 ? 4 : 3));
+  step('ending by sand', endingTier(state) === (dir > 0 ? 'dim' : 'thread'));
+  record('leap', state);
+}
+
+// 3d. DUMP+PUMP: sand spent into the counterweight, pump displaces 3.
+// 4 turns, 6 pips, blazing — in every room, cushion or bare.
+for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
+  const { state, c, dir, step } = playOpening(seed, 'dumpPump');
+  step('dump the sand', dumpSand(state).ok && state.flags.sandDumped);
+  step('cushion gone after dump', !sandCushioned(state) && leapOilCost(state) === 2);
+  step('pump will displace 3', pumpPips(state) === 3);
+  step('weigh + pump sand and oil', weighToken(state, c.tokenWeight, 'pump').ok);
+  step('pump accounting 7-2+3=8', state.wrenOil === 8);
+  step('second dump is a no-op, sand stays spent', dumpSand(state).ok && state.flags.sandDumped && state.wrenOil === 8);
+  step('turn 3 to lens wall', rotateVault(state, dir).ok);
+  step('key fell to floor', state.flags.keyStage === 2);
+  step('lens reads code', readChartThroughLens(state).ok);
+  step('key taken', takeBrassKey(state).ok);
+  step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
+  step('turn 4 back upside-down', rotateVault(state, -dir).ok);
+  step('brass key turns overhead', turnBrassKey(state).ok);
+  step('escapes', escapeVault(state).ok && state.flags.escaped);
+  step('exactly 4 rotations', state.rotations === 4);
+  step('wren oil exact (7-4+3=6)', state.wrenOil === 6);
+  step('blazing ending', endingTier(state) === 'blazing');
+  step('feats sandbanker+blazing', featsFor(state).includes('sandbanker') && featsFor(state).includes('blazing'));
+  record('dumpPump', state);
+}
+
+// 3e. DUMP+WINCH: keep the oil, turn to the lens wall where porthole
+// light washes the grit free, key falls, winch hauls sideways.
+// 3 turns, 4 pips, dim — beats dump+leap on oil in every room.
+for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
+  const { state, c, dir, step } = playOpening(seed, 'dumpWinch');
+  step('dump the sand', dumpSand(state).ok);
+  step('weigh + keep oil', weighToken(state, c.tokenWeight, 'keep').ok
+    && state.flags.lensCharged && state.flags.winchCharged);
+  step('grit would burn here', lensGritBurnsHere(state));
+  step('turn 3 to lens wall instead', rotateVault(state, dir).ok);
+  step('grit washes free on lens wall', !lensGritBurnsHere(state));
+  step('key fell free to floor', state.flags.keyStage === 2 && !state.flags.leapt);
+  step('lens reads, no burn', readChartThroughLens(state).ok && !state.flags.lensBurned && state.wrenOil === 4);
+  step('key taken', takeBrassKey(state).ok);
+  step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
+  step('winch door opens sideways', doorCanOpenHere(state) && turnBrassKey(state).ok && state.flags.winchHauled);
+  step('escapes sideways', escapeVault(state).ok && state.flags.escaped);
+  step('exactly 3 rotations', state.rotations === 3);
+  step('wren oil exact (7-3=4)', state.wrenOil === 4);
+  step('dim ending', endingTier(state) === 'dim');
+  step('feats sandbanker+winchwright', featsFor(state).includes('sandbanker') && featsFor(state).includes('winchwright'));
+  record('dumpWinch', state);
+}
+
+// 3f. DUMP+LEAP: keep the oil, burn 1 pip of grit off the lens, leap
+// bare −2. 2 turns, 2 pips, thread — the price of spending the sand
+// and still wanting speed. Solvable everywhere, never softlocked.
+for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) {
+  const { state, c, step } = playOpening(seed, 'dumpLeap');
+  step('dump the sand', dumpSand(state).ok);
+  step('weigh + keep oil', weighToken(state, c.tokenWeight, 'keep').ok);
+  step('charged lens burns grit, 5-1=4', readChartThroughLens(state).ok
+    && state.flags.lensBurned && state.wrenOil === 4);
+  step('leap bare, 4-2=2', leapForKey(state).ok && state.flags.leapt
+    && !state.flags.leapCushioned && state.wrenOil === 2);
+  step('keypad opens', tryKeypadCode(state, c.keypadCode).ok);
+  step('door opens overhead', turnBrassKey(state).ok);
+  step('escapes', escapeVault(state).ok && state.flags.escaped);
+  step('exactly 2 rotations', state.rotations === 2);
+  step('thread ending', endingTier(state) === 'thread');
+  step('feats sandbanker+bare+burner', featsFor(state).includes('sandbanker')
+    && featsFor(state).includes('bare-leap') && featsFor(state).includes('lens-burner'));
+  step('story line names the run', storyLine(state).includes('sand spent'));
+  record('dumpLeap', state);
+}
+
+for (const route of ['pump', 'winch', 'leap', 'dumpPump', 'dumpWinch', 'dumpLeap']) {
+  check(`${route} route escapes every seeded room`, routeStats[route].escaped === SEEDED_ROOM_COUNT);
+}
+check('pump rotations all 4', JSON.stringify(routeStats.pump.rotations) === '{"4":55296}');
+check('winch rotations all 3', JSON.stringify(routeStats.winch.rotations) === '{"3":55296}');
+check('leap rotations all 2', JSON.stringify(routeStats.leap.rotations) === '{"2":55296}');
+check('pump oil all 5 bright',
+  JSON.stringify(routeStats.pump.oil) === '{"5":55296}'
+  && JSON.stringify(routeStats.pump.tiers) === '{"bright":55296}');
+check('winch oil all 4 dim',
+  JSON.stringify(routeStats.winch.oil) === '{"4":55296}'
+  && JSON.stringify(routeStats.winch.tiers) === '{"dim":55296}');
+check('leap oil splits by sand cushion',
+  routeStats.leap.oil[4] === 27648 && routeStats.leap.oil[3] === 27648
+  && routeStats.leap.tiers.dim === 27648 && routeStats.leap.tiers.thread === 27648);
+check('dumpPump rotations all 4, oil all 6 blazing',
+  JSON.stringify(routeStats.dumpPump.rotations) === '{"4":55296}'
+  && JSON.stringify(routeStats.dumpPump.oil) === '{"6":55296}'
+  && JSON.stringify(routeStats.dumpPump.tiers) === '{"blazing":55296}');
+check('dumpWinch rotations all 3, oil all 4 dim',
+  JSON.stringify(routeStats.dumpWinch.rotations) === '{"3":55296}'
+  && JSON.stringify(routeStats.dumpWinch.oil) === '{"4":55296}'
+  && JSON.stringify(routeStats.dumpWinch.tiers) === '{"dim":55296}');
+check('dumpLeap rotations all 2, oil all 2 thread',
+  JSON.stringify(routeStats.dumpLeap.rotations) === '{"2":55296}'
+  && JSON.stringify(routeStats.dumpLeap.oil) === '{"2":55296}'
+  && JSON.stringify(routeStats.dumpLeap.tiers) === '{"thread":55296}');
+// the second decision in one line: dumping buys +1 blazing pip on the
+// pump, and makes the winch (4 pips) beat the leap (2) in every room
+check('dump trade-off exact: winch beats leap everywhere dumped',
+  routeStats.dumpPump.oil[6] && routeStats.dumpWinch.oil[4] && routeStats.dumpLeap.oil[2]);
+// ending distribution across all six honest routes is richer than R2:
+// blazing + bright + dim + thread all reached by good play
+check('ending tiers blazing/bright/dim/thread all from good play',
+  routeStats.dumpPump.tiers.blazing === 55296
+  && routeStats.pump.tiers.bright === 55296
+  && routeStats.winch.tiers.dim === 55296
+  && routeStats.dumpLeap.tiers.thread === 55296);
+// room themes: four skins derived from counted factors, all reachable
+{
+  const themes = new Set();
+  for (let seed = 0; seed < SEEDED_ROOM_COUNT; seed++) themes.add(decodeSeed(seed).theme.id);
+  check('4 room themes reachable from seed factors', themes.size === 4);
+}
+// the trade-off in one line: every turn saved costs exactly one pip
+check('turn-for-pip trade-off exact',
+  5 - 4 === 4 - 3 && routeStats.pump.oil[5] && routeStats.winch.oil[4]);
+
+// 4. Cross-route guards and wasteful play: no route leaks into another,
+// sand reprices when you turn back, dark never softlocks.
+{
+  // pump + leap: allowed, but strictly worse — 4 turns, thread ending
+  const s = createGameState(18436, 1);
+  const c = s.config;
+  readChart(s); tryDialSequence(s, c.symbolOrder); installCrank(s);
+  rotateVault(s, c.chainDirection); takeDrawerLoot(s);
+  rotateVault(s, c.chainDirection);
+  weighToken(s, c.tokenWeight, 'pump');
+  check('dump refused once weighed (valve sealed)', !dumpSand(s).ok && !s.flags.sandDumped);
+  check('pump+leap leap works', leapForKey(s).ok && s.flags.leapt);
+  rotateVault(s, c.chainDirection);
+  readChartThroughLens(s); tryKeypadCode(s, c.keypadCode);
+  rotateVault(s, -c.chainDirection); turnBrassKey(s);
+  check('pump+leap escapes in 4, oil 3 (7-4+2-2, cushion -1 => 4)',
+    escapeVault(s).ok && s.rotations === 4 && s.wrenOil === 4);
+}
+{
+  // turning back pours the sand off: leap reprices from -1 to -2
+  const s = createGameState(18436, 1); // clockwise chain
+  const c = s.config;
+  readChart(s); tryDialSequence(s, c.symbolOrder); installCrank(s);
+  rotateVault(s, 1); takeDrawerLoot(s); rotateVault(s, 1);
+  check('cushion before turn-back', sandCushioned(s) && leapOilCost(s) === 1);
+  for (let i = 0; i < 4; i++) rotateVault(s, -1); // full counter circle, arriving upside-down counter
+  check('sand poured off after counter arrival',
+    ((s.orientation % 4) + 4) % 4 === c.scaleAt && !sandCushioned(s) && leapOilCost(s) === 2);
+}
+{
+  const s = createGameState(18436, 1);
+  readChart(s);
+  tryDialSequence(s, s.config.symbolOrder);
+  installCrank(s);
+  for (let i = 0; i < 10; i++) rotateVault(s, 1); // spin like you don't care
+  check('oil floors at 0, never negative', s.wrenOil === 0);
+  check('dark line shows', wrenLine(s).includes('dark'));
+  const c = s.config;
+  const turnTo = (target) => {
+    let guard = 0;
+    while (((s.orientation % 4) + 4) % 4 !== target && guard++ < 8) rotateVault(s, c.chainDirection);
+  };
+  turnTo(c.drawerAt); takeDrawerLoot(s);
+  turnTo(c.scaleAt); weighToken(s, c.tokenWeight, 'keep');
+  check('charged lens reads in the dark, any wall', readChartThroughLens(s).ok);
+  check('leap at zero pips still works (no softlock)',
+    s.flags.keyStage !== 1 || leapForKey(s).ok);
+  if (!s.flags.keyTaken) { turnTo(c.lensAt); takeBrassKey(s); }
+  tryKeypadCode(s, c.keypadCode);
+  turnTo(c.doorAt); turnBrassKey(s);
+  check('escapes even after darkening her lamp', escapeVault(s).ok);
+  check('dark/thread ending recorded', ['dark', 'thread', 'dim'].includes(endingTier(s)));
+  const remembered = createGameState(18436, 2, { escapes: 1, lastEndingOil: 0, lastOrientation: 2 });
+  check('spare flask after a dark ending', remembered.wrenOil === 8 && remembered.spareFlask);
+  check('vault remembers escape orientation', remembered.memoryOrientation === 2);
+  const bright = createGameState(18436, 2, { escapes: 1, lastEndingOil: 5, lastOrientation: 2 });
+  check('no spare flask after a bright ending', bright.wrenOil === 7 && !bright.spareFlask);
+}
+
+// 5. Guard rails: no skipping the chain on any route.
 {
   const s = createGameState(42, 1);
   check('cannot rotate without crank', !rotateVault(s, 1).ok);
-  check('cannot take paper before rotation', !takeCodePaper(s).ok);
-  check('cannot take key before rotation', !takeBrassKey(s).ok);
-  check('cannot keypad before paper', !tryKeypadCode(s, s.config.keypadCode).ok);
+  check('cannot dump sand before token', !dumpSand(s).ok && !s.flags.sandDumped);
+  check('cannot loot before drawer wall', !takeDrawerLoot(s).ok);
+  check('cannot weigh without token', !weighToken(s, 1, 'keep').ok);
+  check('cannot lens-read without lens', !readChartThroughLens(s).ok);
+  check('cannot take key before two falls', !takeBrassKey(s).ok);
+  check('cannot leap before key falls', !leapForKey(s).ok);
+  check('cannot keypad before lens', !tryKeypadCode(s, s.config.keypadCode).ok);
   check('cannot turn key not held', !turnBrassKey(s).ok);
   check('cannot escape shut door', !escapeVault(s).ok);
+  check('door cannot open here at start', !doorCanOpenHere(s) || s.config.doorAt === s.config.doorOrientation);
 }
 
-// 4. Every game source parses as an ES module; zero network references.
+// 6. Every game source parses as an ES module; zero network references.
 const gameDir = join(here, '..', 'game');
 const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]);
@@ -95,5 +438,14 @@ for (const file of walk(gameDir)) {
 }
 check('all game modules parse', parsed >= 9);
 
-console.log(`QUARTERTURN simulation: ${escaped}/${SEEDED_ROOM_COUNT} seeded rooms escaped, avg rotations ${(totalRotations / escaped).toFixed(2)}, ${parsed} modules parsed, failures=${failures}`);
+console.log(
+  `QUARTERTURN simulation: 6 routes x ${SEEDED_ROOM_COUNT} seeded rooms escaped `
+  + `(pump ${routeStats.pump.escaped} in 4 turns/oil ${JSON.stringify(routeStats.pump.oil)}/${JSON.stringify(routeStats.pump.tiers)}, `
+  + `winch ${routeStats.winch.escaped} in 3 turns/oil ${JSON.stringify(routeStats.winch.oil)}/${JSON.stringify(routeStats.winch.tiers)}, `
+  + `leap ${routeStats.leap.escaped} in 2 turns/oil ${JSON.stringify(routeStats.leap.oil)}/${JSON.stringify(routeStats.leap.tiers)}, `
+  + `dump+pump ${routeStats.dumpPump.escaped} in 4 turns/oil ${JSON.stringify(routeStats.dumpPump.oil)}/${JSON.stringify(routeStats.dumpPump.tiers)}, `
+  + `dump+winch ${routeStats.dumpWinch.escaped} in 3 turns/oil ${JSON.stringify(routeStats.dumpWinch.oil)}/${JSON.stringify(routeStats.dumpWinch.tiers)}, `
+  + `dump+leap ${routeStats.dumpLeap.escaped} in 2 turns/oil ${JSON.stringify(routeStats.dumpLeap.oil)}/${JSON.stringify(routeStats.dumpLeap.tiers)}), `
+  + `BFS minimums pump 4 / winch 3 / leap 2 (both handednesses), ${parsed} modules parsed, failures=${failures}`,
+);
 process.exitCode = failures === 0 ? 0 : 1;

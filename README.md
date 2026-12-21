@@ -1,4 +1,4 @@
-# QUARTERTURN — crank the vault, gravity changes walls
+# QUARTERTURN — gravity changes walls, every turn dims your sister's lamp
 
 [![make.fun](https://make.fun/badge/best-escape-room-game-20261221-1600.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
 [![rank](https://make.fun/badge/best-escape-room-game-20261221-1600/Muspinku/makefun-quarterturn-escape/rank.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
@@ -6,26 +6,78 @@
 
 An escape room in a single frame: a teal-and-brass vault that **rotates 90°
 every time you crank it**. The ceiling becomes your floor, loose objects rain
-sideways, the clue climbs overhead, and the round door ends up above you.
-The HUD and inventory stay upright — only the room, and gravity, turn.
+sideways, the clue climbs overhead, and the door ends up above you. Outside
+the porthole, your sister **Wren** holds the lamp that shares this vault's
+oil — **every turn you make dims her light by one pip**. At the counterweight
+scale you make **two decisions**: dump the sand ballast or keep its cushion,
+then **route the oil** — pump it back to her, or keep it and leap.
+Escape is always possible, even into her dark. The ending remembers what
+you spent.
 
-## The chain: three locks that answer each other
+## The chain: five locks, two decisions, six honest routes
 
-1. **Symbol dial safe** — a star chart hides in plain sight on the wall;
-   its symbol order (moon, star, gear, wave) turns the safe dial.
-   Prize: the crank handle.
-2. **Gravity drawer** — fit the crank into the great ring and ROTATE the
-   whole vault. The chest slides, the desk drawer springs open with a code
-   paper, and a brass key shakes loose from its hiding place and falls.
-3. **Keypad + brass key** — key the paper's four digits into the door
-   keypad, then turn the brass key. The round door rolls open. Escape.
+1. **Symbol dial safe** — a star chart hides in plain sight; its symbol
+   order turns the safe dial. Prize: the crank handle. Select it, fit it
+   into the great ring.
+2. **Gravity drawer** — turn the vault until the drawer wall is the floor.
+   The chest slides, the drawer springs: an iron token and Wren's note
+   ("At the scale you choose: pump it back to me, or keep it and leap.").
+3. **Counterweight scale — TWO DECISIONS** — turn fully upside-down, where
+   the ceiling scale stands on the floor and the brass key falls onto a
+   ledge. First the sand: **DUMP IT** into the counterweight and the pump
+   displaces **+3 pips (blazing)** — but the leap cushion is gone (−2 bare
+   iron) and grit coats the lens, so a charged lens reading off its wall
+   burns 1 pip clear. Or keep the sand heaped. Then weigh the token at
+   its tally-mark notch and choose, with no undo: **PUMP TO WREN** or
+   **KEEP THE OIL** (the lens gains its own lantern and reads on any
+   wall; the door winch can haul the door open sideways).
+4. **Lens + keypad** — the lens reads the code written under the chart's
+   symbols: on the lens wall by porthole light, or anywhere if you kept
+   the oil. Key the code into the door keypad.
+5. **Ceiling door** — turn the brass key overhead, upside-down — or, with
+   a charged winch, haul the door open sideways on the lens wall and
+   climb out through the light shaft.
 
-## 9,216 seeded rooms that remember you
+| Route | Turns | Wren's lamp | Ending |
+|---|---|---|---|
+| **Dump sand + pump to Wren** | 4 | 6 pips | **blazing** — she laughs in the light |
+| Pump to Wren (safe) | 4 | 5 pips | bright — she never faltered |
+| Keep oil + winch | 3 | 4 pips | dim — she can see your face |
+| Dump sand + keep oil + winch | 3 | 4 pips | dim — grit washes free on the lens wall |
+| Keep oil + **leap for the ledge key** | 2 | 4 or 3 pips | dim / thread — she grabs your sleeve |
+| Dump sand + keep oil + leap | 2 | 2 pips | thread — grit burned, bare iron |
+
+Every turn you save costs her exactly one pip. The leap itself sloshes
+oil: **sand ballast** pours with each turn's direction, so arriving
+upside-down clockwise heaps sand under the ledge (leap −1 pip) while
+counter-clockwise rooms leave bare iron (−2). Half the seeded rooms walk
+their chain each way, so the same leap is cheap in one room and dear in
+its mirror — and turning back around reprices it. Dumping the sand is
+the commitment that changes the maths everywhere: it buys the only
+blazing ending, kills the cushion, and makes the **winch beat the leap
+in every dumped room** (4 pips against 2), because the winch route
+turns to the lens wall where the grit washes free. BFS over the chain
+proves each route's turn count is its minimum: the safe path can never
+beat four turns, and no route softlocks, even at zero pips. Eight feats
+(SANDBANKER, BLAZING, WINCHWRIGHT, CUSHION LEAP…) light up in the HUD
+as the run earns them and are kept forever.
+
+## 55,296 seeded rooms that remember you
 
 Every run is seeded: **12 clue positions × 24 symbol orders × 8 key hiding
-places × 4 starting orientations = 9,216 rooms**, each with its own keypad
-code, all solvable. Escapes, tally scratches on the wall, best turns and
-best time persist between runs — the vault remembers every scratch you leave.
+places × 4 starting orientations × 2 chain handednesses × 3 token weights
+= 55,296 rooms**, each with its own keypad code and one of four room
+themes (teal vault, rust foundry, violet observatory, green glasshouse —
+derived from the counted clue/key factors, so the scope claim stays
+honest). A headless simulation plays all six routes through every room
+— 6 × 55,296 escapes, exact lamp accounting, ending distribution
+blazing/bright/dim/thread by route and sand decision
+(`node --experimental-vm-modules tools/simulate.mjs`).
+
+The vault remembers between runs: tally scratches (one per turn you have
+ever made), lifetime turns, the orientation you escaped at — next run's
+loose objects start piled toward that wall — and how much of Wren's light
+you left her. Leave her dark once, and next run she brings a spare flask.
 
 ## Play
 
@@ -35,24 +87,30 @@ Open `game/index.html` in desktop Chrome, or serve it:
 node serve.ts        # http://localhost:8080
 ```
 
-Click objects to inspect and use them. `Q`/`E` rotate the vault, `H` asks
-for a hint (once the room has stalled), `R` resets the run, `Esc` closes a
-panel, `1`–`4` turn the dial, digits work the keypad. Zero network requests;
-everything is drawn and synthesized in code.
+Click the chart, work the dial, then **select a tool and click what it
+works on**: crank → ring, token → scale, lens → chart, key → door. Click
+the ledge key to leap for it. `Q`/`E` rotate the vault (each turn dims
+Wren's lamp and pours the sand), `H` asks for a hint once the room has
+stalled, `R` resets the run, `Esc` closes a panel, `1`–`4` turn the dial,
+`1`–`3` arm the scale notch, `D` dumps the sand, `P` pumps the oil to
+Wren, `K` keeps it, digits work the keypad. Zero network requests;
+everything is drawn and synthesized in code. Room labels stay upright,
+clamped and de-overlapped however the vault has turned — and Wren,
+outside the porthole, never turns at all.
 
 ## Source map
 
-- `game/js/seed.js` — the 9,216-room generator
-- `game/js/state.js` — run state, objective line, lock counting
-- `game/js/puzzles.js` — the three chained locks (pure logic)
+- `game/js/seed.js` — the 55,296-room generator, forced-wall derivation
+- `game/js/state.js` — run state, Wren's lamp, sand ballast, route, endings
+- `game/js/puzzles.js` — the five locks, oil routing, leap, winch (pure logic)
 - `game/js/room.js` — floor plan, hotspots, loose objects, rotation math
-- `game/js/locks.js` — symbol dial and keypad panels
-- `game/js/inventory.js` — inventory bar and item icons
-- `game/js/render.js` — the rotating vault and upright HUD, all vector art
+- `game/js/locks.js` — symbol dial, scale decision panel, door keypad
+- `game/js/inventory.js` — inventory bar, item tools and icons
+- `game/js/render.js` — the rotating vault, upright labels, hero key, Wren
 - `game/js/input.js` — mouse/keyboard hit-testing
 - `game/js/audio.js` — synthesized clicks, clunks and the vault's deep turn
-- `game/js/main.js` — boot, loop, actions, permanent meta
-- `tools/simulate.mjs` — plays all 9,216 seeded rooms headlessly to escape
+- `game/js/main.js` — boot, loop, actions, item selection, permanent meta
+- `tools/simulate.mjs` — plays all 6 routes × 55,296 seeded rooms headlessly
 
 MIT licensed. Built for the make.fun escape room bounty
 `best-escape-room-game-20261221-1600`.
