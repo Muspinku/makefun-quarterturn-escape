@@ -121,6 +121,7 @@ function freshView() {
     juiceWord: null, // visual sound: CLANK / HISS / GROAN ring on the turn
     juiceAt: 0,
     juiceFrozen: null, // screenshot staging holds the ring mid-burst
+    freezeAngle: false, // screenshot staging holds the vault mid-turn
     clearEntryAt: 0,
     closePanelAt: 0,
     time: 0,
@@ -189,13 +190,17 @@ function stageShot(shot) {
       depthFlags(state).knockWindowClosed = true; // turned away from the drawer
       state.orientation = 2; state.rotations = 2; state.wrenOil = 5;
       state.sandSide = 1; state.lastTurnDir = 1;
-      view.angle = Math.PI; view.angleFrom = view.angle; view.angleTo = Math.PI;
+      // Vonis-2 perintah 1: freeze the vault MID-TURN, tilted 23° short
+      // of upside-down — furniture diagonal, loose things raining
+      // screen-down, GRAVITY TURNED banner up. A real rotation frame.
+      view.angle = Math.PI - 0.40; view.angleFrom = Math.PI / 2; view.angleTo = Math.PI;
+      view.freezeAngle = true;
       view.angleStart = performance.now() - 620;
       view.keyEntity = { x: 690, y: 345, vy: 0, ledge: true };
       view.keyScale = 1.02; // cover: key hero, but the room stays visible
       view.juiceWord = 'CAUGHT!';
-      view.juiceX = 452; view.juiceY = 122; // clear of every label
-      view.lampSwing = 0.55;
+      view.juiceX = 438; view.juiceY = 176; // clear of banner + labels
+      view.lampSwing = 0.8;
       state.message = 'The net caught the key mid-fall (−1). Weigh, keep the oil, out in 2 — no leap.';
     }
   } else if (shot === '3') {
@@ -644,7 +649,7 @@ function update(now, dt) {
   view.time = now;
   // vault rotation tween, 900ms ease-in-out: weight you can feel
   const turnT = Math.min(1, (now - view.angleStart) / 900);
-  if (view.angle !== view.angleTo) {
+  if (view.angle !== view.angleTo && !view.freezeAngle) {
     const eased = turnT < 0.5 ? 2 * turnT * turnT : 1 - Math.pow(-2 * turnT + 2, 2) / 2;
     view.angle = view.angleFrom + (view.angleTo - view.angleFrom) * eased;
     view.crankSpin += dt * 7 * Math.sign(view.angleTo - view.angleFrom || 1);

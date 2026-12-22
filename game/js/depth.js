@@ -803,7 +803,7 @@ export function depthButtons() {
       kind: 'seal',
       key: sealId,
       label: SEAL_DEFS[sealId].short,
-      rect: { x: DEPTH_RAIL.x + 6 + i * 94, y: DEPTH_RAIL.y + 26, w: 88, h: 40 },
+      rect: { x: DEPTH_RAIL.x + 6 + i * 94, y: DEPTH_RAIL.y + 24, w: 88, h: 38 },
     });
   });
   // R9: tools in a 2x2 grid, not a 4-across strip. Each cell is wide
@@ -818,8 +818,8 @@ export function depthButtons() {
       label: TOOL_DEFS[toolId].short,
       rect: {
         x: DEPTH_RAIL.x + 6 + (i % 2) * 142,
-        y: DEPTH_RAIL.y + 70 + Math.floor(i / 2) * 42,
-        w: 136, h: 38,
+        y: DEPTH_RAIL.y + 66 + Math.floor(i / 2) * 40,
+        w: 136, h: 36,
       },
     });
   });

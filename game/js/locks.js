@@ -212,6 +212,31 @@ export function drawDialPanel(ctx, state, view) {
     roundRect(ctx, sx, sy, 48, 48, 10); ctx.fill(); ctx.stroke();
     if (view.dialEntry[i]) drawDialSymbol(ctx, view.dialEntry[i], sx + 24, sy + 24, 34, '#f4ead5');
   }
+  // Vonis-2 perintah 3: the keypad, close up and readable, beside the
+  // dial — lock 4 previewed on lock 1's panel, digits legible, no
+  // dead dark corner left in the modal.
+  {
+    const kx = p.x + 292; const ky = p.y + 416; const kw = 234; const kh = 88;
+    ctx.fillStyle = '#0b222a';
+    ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 2.4;
+    roundRect(ctx, kx, ky, kw, kh, 12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e9c46a'; ctx.font = 'bold 15px Georgia, serif'; ctx.textAlign = 'left';
+    ctx.fillText('KEYPAD · LOCK 4', kx + 12, ky + 22);
+    ctx.fillStyle = '#07181e';
+    roundRect(ctx, kx + 150, ky + 7, 72, 22, 6); ctx.fill();
+    ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 15px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText(state.flags.keypadOk ? 'OPEN' : '· · · ·', kx + 186, ky + 23);
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⏎'];
+    keys.forEach((key, i) => {
+      const cellX = kx + 10 + (i % 6) * 36;
+      const cellY = ky + 36 + Math.floor(i / 6) * 26;
+      ctx.fillStyle = key === '⏎' ? '#1d5c43' : '#1d4a56';
+      ctx.strokeStyle = '#c9973f'; ctx.lineWidth = 1.4;
+      roundRect(ctx, cellX, cellY, 32, 22, 5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 15px Georgia, serif'; ctx.textAlign = 'center';
+      ctx.fillText(key, cellX + 16, cellY + 16);
+    });
+  }
   for (const btn of dialSymbolButtons()) {
     const hot = view.hoverId === btn.id;
     ctx.fillStyle = hot ? '#1d4a56' : '#0f2c36';

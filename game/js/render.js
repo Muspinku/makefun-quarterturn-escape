@@ -288,26 +288,28 @@ function drawDepthRail(ctx, state, meta) {
       ctx.textAlign = 'center';
       ctx.fillStyle = chosen ? '#ffe9a8' : locked ? '#ffb4a2' : lost ? '#a8c2c9' : INK;
       ctx.font = 'bold 18px Georgia, serif';
-      ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + (sub ? 18 : 27));
+      ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + btn.rect.w / 2, btn.rect.y + (sub ? 17 : 25));
       ctx.font = 'bold italic 13px Georgia, serif';
       ctx.fillStyle = chosen ? '#f4ead5' : MIST;
-      if (sub) ctx.fillText(sub, btn.rect.x + btn.rect.w / 2, btn.rect.y + 34);
+      if (sub) ctx.fillText(sub, btn.rect.x + btn.rect.w / 2, btn.rect.y + 32);
     } else {
       drawToolIcon(ctx, btn.key, btn.rect.x + 22, btn.rect.y + btn.rect.h / 2, lost);
       ctx.textAlign = 'left';
       ctx.fillStyle = chosen ? '#ffe9a8' : lost ? '#a8c2c9' : INK;
       ctx.font = 'bold 18px Georgia, serif';
-      ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + 42, btn.rect.y + (sub ? 18 : 27));
+      ctx.fillText(`${chosen ? '✓ ' : lost ? '✕ ' : ''}${btn.label}`, btn.rect.x + 42, btn.rect.y + (sub ? 17 : 25));
       ctx.font = 'bold italic 13px Georgia, serif';
       ctx.fillStyle = chosen ? '#f4ead5' : MIST;
-      if (sub) ctx.fillText(sub, btn.rect.x + 42, btn.rect.y + 34);
+      if (sub) ctx.fillText(sub, btn.rect.x + 42, btn.rect.y + 32);
     }
   }
   ctx.textAlign = 'left';
   // Juri fix 7: ONE big forecast line carries every pip price.
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 14px Georgia, serif';
-  ctx.fillText('FORECAST — LAMP AT THE DOOR', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 34);
+  // Vonis-2 perintah 2: forecast sits in its own band below the tool
+  // chips — no glyph may touch a chip edge, in any shot.
+  ctx.fillText('FORECAST — LAMP AT THE DOOR', DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 28);
   ctx.fillStyle = '#ffe9a8';
   const line = state.flags.lensRead
     ? `CODE ${state.config.keypadCode} — keypad, then the door`
@@ -323,8 +325,33 @@ function drawDepthRail(ctx, state, meta) {
   ctx.fillText(line, DEPTH_RAIL.x + 8, DEPTH_RAIL.y + DEPTH_RAIL.h - 10);
 }
 
+// Vonis-2 perintah 5: one big human objective line per moment. The
+// priced detail lives in the forecast line and on the panels touched.
+function shortObjective(state) {
+  const f = state.flags;
+  if (f.escaped) return 'Out — toward Wren.';
+  if (!f.clueSeen) return 'Read the star chart.';
+  if (!f.safeOpen) return 'Turn the dial in chart order.';
+  if (!f.crankInstalled) return 'Fit the crank to the ring.';
+  if (!f.drawerOpen) return 'Turn gravity to the drawer.';
+  if (!f.tokenTaken) return 'Take the token and her note.';
+  if (!f.scaleOpen) return 'Weigh. Route the oil.';
+  if (!f.lensRead) return 'Read the code through the lens.';
+  if (!f.keyTaken) return 'Take the brass key.';
+  if (!f.keypadOk) return 'Key the code into the door.';
+  if (!f.doorOpen) return 'Key in the ceiling door.';
+  return 'Climb out.';
+}
+
+function humanRoute(state) {
+  const f = state.flags;
+  if (f.escaped) return f.oilRoute === 'pump' ? 'Pumped to Wren — blazing.' : 'Kept — and she is laughing.';
+  if (!f.scaleOpen) return f.sandDumped ? 'Sand spent. Now weigh.' : 'Sand first. Then the scale.';
+  return f.oilRoute === 'pump' ? 'Oil pumped to Wren.' : 'Oil kept: lens + winch.';
+}
+
 function drawLeftPanel(ctx, state, meta) {
-  panelBox(ctx, 12, 48, 310, 612);
+  panelBox(ctx, 12, 44, 310, 620);
   ctx.textAlign = 'left';
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 23px Georgia, serif';
@@ -385,10 +412,10 @@ function drawLeftPanel(ctx, state, meta) {
   }
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 18px Georgia, serif';
-  ctx.fillText('OBJECTIVE', 30, 500);
+  ctx.fillText('OBJECTIVE', 30, 512);
   ctx.fillStyle = INK;
-  ctx.font = 'bold 17px Georgia, serif';
-  wrapText(ctx, objectiveFor(state).replace('Objective: ', ''), 30, 524, 274, 21, 3);
+  ctx.font = 'bold 21px Georgia, serif';
+  wrapText(ctx, shortObjective(state), 30, 542, 274, 26, 2);
   ctx.fillStyle = '#ffe9a8';
   ctx.font = 'italic 15.5px Georgia, serif';
   wrapText(ctx, state.message, 30, 600, 274, 19, 3);
@@ -413,7 +440,7 @@ function drawButton(ctx, btn, view, enabled, sub) {
 }
 
 function drawRightPanel(ctx, state, view, meta) {
-  panelBox(ctx, 958, 48, 310, 612);
+  panelBox(ctx, 958, 44, 310, 620);
   ctx.textAlign = 'left';
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 23px Georgia, serif';
@@ -466,10 +493,10 @@ function drawRightPanel(ctx, state, view, meta) {
   wrapText(ctx, state.flags.escaped ? 'Wren is laughing in the light.' : wrenLine(state), 1122, 300, 126, 18, 3);
   // the route, one big line
   ctx.fillStyle = GOLD; ctx.font = 'bold 18px Georgia, serif';
-  ctx.fillText('THE ROUTE', 976, 362);
+  ctx.fillText('THE OIL', 976, 362);
   ctx.fillStyle = state.flags.oilRoute === 'keep' ? '#ffb27a' : INK;
-  ctx.font = 'bold 15px Georgia, serif';
-  wrapText(ctx, routeLabel(state), 976, 386, 274, 19, 1);
+  ctx.font = 'bold 17px Georgia, serif';
+  wrapText(ctx, humanRoute(state), 976, 386, 274, 19, 1);
   // The answering knock: price on its face, nothing under it.
   {
     const d = depthFlags(state);
@@ -491,9 +518,8 @@ function drawRightPanel(ctx, state, view, meta) {
   drawButton(ctx, UI_BUTTONS.restart, view, true, null);
   const earnedNow = featsFor(state);
   const earnedEver = new Set([...(meta.feats || []), ...earnedNow]);
-  const depthEver = new Set([...(meta.depthFeats || []), ...depthFeatsFor(state)]);
   ctx.fillStyle = GOLD; ctx.font = 'bold 17px Georgia, serif';
-  ctx.fillText(`FEATS ${earnedEver.size}/${FEAT_DEFS.length} · DEPTH ${depthEver.size}/${DEPTH_FEAT_DEFS.length}`, 976, 544);
+  ctx.fillText(`★ ${earnedEver.size} feats — she remembers`, 976, 544);
   // Scope in two big lines, no factor micro-text (juri fix 7).
   ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 23px Georgia, serif';
   ctx.fillText('5 LOCKS · 180 PLANS', 976, 584);
@@ -521,9 +547,11 @@ function drawInventoryBar(ctx, state, view) {
       ctx.font = 'bold 17px Georgia, serif';
       ctx.fillText(itemName(itemId), rect.x + 50, rect.y + 24);
     } else {
-      ctx.fillStyle = '#4d6d75';
-      ctx.font = 'italic 15px Georgia, serif';
-      ctx.fillText('— empty —', rect.x + 70, rect.y + 24);
+      ctx.fillStyle = '#54707a';
+      ctx.font = 'italic 14px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('· empty ·', rect.x + rect.w / 2, rect.y + 24);
+      ctx.textAlign = 'left';
     }
   }
 }
@@ -771,6 +799,7 @@ function drawPorthole(ctx, state, view) {
   // readable on every wall — the price tag never hangs upside-down.
   ctx.translate(cx, cy);
   ctx.rotate(-view.angle);
+  if (state.flags.escaped) ctx.scale(1.24, 1.24); // she leans to the glass
   ctx.translate(-cx, -cy);
   if (oil > 0) {
     const glow = ctx.createRadialGradient(lampX, lampY, 2, lampX, lampY, 34 + oil * 11);
@@ -807,20 +836,36 @@ function drawPorthole(ctx, state, view) {
   ctx.fillRect(cx + 4, cy - 18, 7, 26);
   // eyes and brows: calm while her lamp is bright, worried as it dims
   ctx.fillStyle = '#1c1410';
-  ctx.beginPath(); ctx.arc(cx - 22, cy - 10, 2.8, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(cx - 6, cy - 10, 2.8, 0, Math.PI * 2); ctx.fill();
+  if (state.flags.escaped) {
+    // laughing eyes: two happy arcs, rosy cheeks — the price paid back
+    ctx.strokeStyle = '#1c1410'; ctx.lineWidth = 2.8; ctx.lineCap = 'round';
+    for (const ex of [cx - 22, cx - 6]) {
+      ctx.beginPath(); ctx.arc(ex, cy - 8, 4.6, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(232,130,130,0.55)';
+    for (const chx of [cx - 30, cx + 2]) {
+      ctx.beginPath(); ctx.arc(chx, cy + 2, 5.4, 0, Math.PI * 2); ctx.fill();
+    }
+  } else {
+    ctx.beginPath(); ctx.arc(cx - 22, cy - 10, 2.8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx - 6, cy - 10, 2.8, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.strokeStyle = '#1c1410'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
   const worry = oil <= 3 ? 4 : oil <= 5 ? 2 : 0;
   ctx.beginPath(); ctx.moveTo(cx - 27, cy - 19 + worry); ctx.lineTo(cx - 17, cy - 17 - worry * 0.4); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(cx - 1, cy - 19 + worry); ctx.lineTo(cx - 11, cy - 17 - worry * 0.4); ctx.stroke();
   // mouth: small, set, braver than she feels
   ctx.beginPath();
-  if (oil >= 6) ctx.arc(cx - 14, cy + 1, 6, Math.PI * 0.15, Math.PI * 0.85);
+  if (state.flags.escaped) {
+    ctx.fillStyle = '#7a2e35';
+    ctx.beginPath(); ctx.arc(cx - 14, cy + 2, 8, Math.PI * 0.08, Math.PI * 0.92); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx - 14, cy + 2, 8, Math.PI * 0.08, Math.PI * 0.92); ctx.stroke();
+  } else if (oil >= 6) ctx.arc(cx - 14, cy + 1, 6, Math.PI * 0.15, Math.PI * 0.85);
   else if (oil >= 4) { ctx.moveTo(cx - 19, cy + 5); ctx.lineTo(cx - 9, cy + 5); }
   else ctx.arc(cx - 14, cy + 6, 3.4, 0, Math.PI * 2); // a held-breath O
   ctx.stroke();
   // one tear she would deny, once her light runs low
-  if (oil <= 5 && oil > 0) {
+  if (oil <= 5 && oil > 0 && !state.flags.escaped) {
     ctx.fillStyle = 'rgba(174,216,230,0.95)';
     ctx.beginPath();
     ctx.moveTo(cx - 24, cy - 4);
@@ -880,9 +925,11 @@ function drawPorthole(ctx, state, view) {
   // gravity has carried it — it can never land across her face again
   const wrenScreen = roomToScreen(cx, cy, view.angle);
   uprightLabel(ctx, view, wrenScreen.x, wrenScreen.y + R + 26,
-    oil > 0
-      ? (state.flags.keyStage === 1 && !state.flags.keyTaken ? `WREN · ${oil} PIPS` : `WREN · ${oil} PIPS — HOLD ON`)
-      : 'WREN · DARK — KNOCKING', {
+    state.flags.escaped
+      ? 'WREN · LAUGHING ♥'
+      : oil > 0
+        ? (state.flags.keyStage === 1 && !state.flags.keyTaken ? `WREN · ${oil} PIPS` : `WREN · ${oil} PIPS — HOLD ON`)
+        : 'WREN · DARK — KNOCKING', {
       size: 16, color: oil > 0 ? '#ffe9a8' : '#e8a0a0', screen: true,
     });
 }
@@ -925,7 +972,7 @@ function drawSafe(ctx, state, view) {
   if (state.flags.safeOpen) {
     ctx.fillStyle = '#07181e';
     roundRect(ctx, s.x + 14, s.y + 14, s.w - 28, s.h - 28, 9); ctx.fill();
-    uprightLabel(ctx, view, s.x + 56, s.y + 40, 'SAFE · OPEN', { size: 14, color: GOLD });
+    uprightLabel(ctx, view, s.x + 56, s.y + 40, 'SAFE · OPEN', { size: 14, color: GOLD, minor: true });
     uprightLabel(ctx, view, s.x + 56, s.y + 112, 'the crank was here', { size: 12, color: MIST, minor: true });
     ctx.fillStyle = '#31454f';
     ctx.strokeStyle = GOLD; ctx.lineWidth = 2.6;
@@ -985,7 +1032,7 @@ function drawDeskDrawerChest(ctx, state, view) {
   ctx.strokeStyle = GOLD; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.arc(dr.x + dr.w / 2, dr.y + pull * 0.35 + 26, 10, 0, Math.PI); ctx.stroke();
   uprightLabel(ctx, view, dr.x + dr.w / 2, dr.y + pull * 0.35 + 44,
-    state.flags.drawerOpen ? 'DRAWER · OPEN' : 'DRAWER', { size: 12 });
+    state.flags.drawerOpen ? 'DRAWER · OPEN' : 'DRAWER', { size: 12, minor: true });
   if (state.flags.drawerOpen && !state.flags.tokenTaken) {
     drawItemIcon(ctx, 'iron-token', dr.x + 28, dr.y + 20, 36);
     drawItemIcon(ctx, 'wren-note', dr.x + dr.w - 28, dr.y + 20, 36);
@@ -1063,8 +1110,8 @@ function drawDoorAndKeypad(ctx, state, view) {
   ctx.rotate(-view.angle);
   if (state.flags.doorOpen) {
     const sky = ctx.createLinearGradient(0, -R, 0, R);
-    sky.addColorStop(0, '#7ec8e8');
-    sky.addColorStop(0.55, '#fff3cf');
+    sky.addColorStop(0, '#2f7fb8');
+    sky.addColorStop(0.55, '#a8dcf2');
     sky.addColorStop(1, '#ffd98a');
     ctx.fillStyle = sky;
     ctx.beginPath(); ctx.arc(14, 0, R - 8, 0, Math.PI * 2); ctx.fill();
@@ -1088,10 +1135,10 @@ function drawDoorAndKeypad(ctx, state, view) {
       ctx.stroke();
     }
     // ladder rungs climbing out into the light
-    ctx.strokeStyle = '#5c3d24'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.strokeStyle = '#241407'; ctx.lineWidth = 8; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(-2, R - 6); ctx.lineTo(-2, -R + 16); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(34, R - 6); ctx.lineTo(34, -R + 16); ctx.stroke();
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 6.5;
     for (let rung = 0; rung < 6; rung++) {
       const ry = R - 18 - rung * 22;
       ctx.beginPath(); ctx.moveTo(-2, ry); ctx.lineTo(34, ry); ctx.stroke();
@@ -1161,11 +1208,22 @@ function drawDoorAndKeypad(ctx, state, view) {
       roundRect(ctx, k.x + 6 + c * 12, k.y + 34 + r * 18, 10, 14, 3); ctx.fill(); ctx.stroke();
     }
   }
-  uprightLabel(ctx, view, k.x + k.w / 2, k.y - 14, 'KEYPAD', { size: 15, color: GOLD });
+  uprightLabel(ctx, view, k.x + k.w / 2, k.y - 14, 'KEYPAD', { size: 15, color: GOLD, minor: true });
 }
 
 function drawLooseObject(ctx, item) {
   const { def } = item;
+  // falling things streak screen-down: gravity you can see mid-turn
+  if (!item.rest && item.vy > 60) {
+    ctx.strokeStyle = 'rgba(255,233,168,0.75)';
+    ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+    for (const dx of [-12, 0, 12]) {
+      ctx.beginPath();
+      ctx.moveTo(item.x + dx, item.y - 52);
+      ctx.lineTo(item.x + dx, item.y - 18);
+      ctx.stroke();
+    }
+  }
   ctx.save();
   ctx.translate(item.x, item.y);
   ctx.rotate(item.angle);
@@ -1381,6 +1439,27 @@ function drawVault(ctx, state, view, meta) {
     ctx.restore();
     ctx.textAlign = 'left';
   }
+  // Vonis-2 perintah 1: THE TURN ITSELF, visible. While the vault is
+  // mid-turn the room stands tilted, loose things rain screen-down,
+  // and this banner names what gravity just did — hook as evidence,
+  // not as a title promise. Real gameplay state, every rotation.
+  if (Math.abs(view.angle - view.angleTo) > 0.03) {
+    ctx.fillStyle = 'rgba(7,24,30,0.92)';
+    ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 3;
+    roundRect(ctx, 390, 56, 500, 54, 14); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffe9a8';
+    ctx.font = 'bold 27px Georgia, serif'; ctx.textAlign = 'center';
+    ctx.fillText('⟳ GRAVITY TURNED — NEW FLOOR', 640, 92);
+    // fat gravity chevrons raining down the room's right edge
+    for (const ay of [170, 245, 320]) {
+      ctx.fillStyle = 'rgba(255,233,168,0.95)';
+      ctx.strokeStyle = 'rgba(6,18,22,0.9)'; ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(898, ay); ctx.lineTo(934, ay); ctx.lineTo(916, ay + 34);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.textAlign = 'left';
+  }
   // THE BRASS KEY, hero of the frame: between its two falls it is the
   // biggest, brightest thing in the vault — falling with long streaks,
   // or waiting on its ledge with the leap's price written under it.
@@ -1540,7 +1619,7 @@ function drawVault(ctx, state, view, meta) {
 function drawEscapeOverlay(ctx, state, view, meta) {
   // Juri fix 3: ESCAPED is a banner over the room, not a modal burying
   // it — door, ladder and Wren stay in frame under the word.
-  ctx.fillStyle = 'rgba(6,18,22,0.28)';
+  ctx.fillStyle = 'rgba(6,18,22,0.12)';
   ctx.fillRect(ROOM.x, ROOM.y, ROOM.size, ROOM.size);
   ctx.fillStyle = 'rgba(7,24,30,0.92)';
   ctx.strokeStyle = GOLD; ctx.lineWidth = 3;
@@ -1554,10 +1633,10 @@ function drawEscapeOverlay(ctx, state, view, meta) {
   ctx.fillText(`${state.rotations} turns · ${formatClock(elapsedSeconds(state))} · Wren's lamp ${state.wrenOil} pips`, 640, 150);
   ctx.fillStyle = 'rgba(7,24,30,0.88)';
   ctx.strokeStyle = 'rgba(233,196,106,0.8)'; ctx.lineWidth = 2;
-  roundRect(ctx, 524, 478, 404, 52, 12); ctx.fill(); ctx.stroke();
+  roundRect(ctx, 500, 458, 444, 76, 12); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'italic bold 17px Georgia, serif';
-  ctx.textAlign = 'center'; wrapText(ctx, endingLine(state), 726, 500, 380, 21, 2);
+  ctx.font = 'italic bold 17.5px Georgia, serif';
+  ctx.textAlign = 'center'; wrapText(ctx, endingLine(state), 722, 484, 416, 21, 3);
   drawButton(ctx, UI_BUTTONS.nextRun, view, true, null);
   ctx.textAlign = 'left';
 }

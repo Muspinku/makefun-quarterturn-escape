@@ -4,11 +4,12 @@
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
-// Juri-bayangan fix 1: the room is the product, so it owns the frame.
-// 612px of the 1280 width (was 552/43%), HUD and inventory slimmed to
-// pay for it, side panels trimmed. Interior stays 552 room-space units;
-// ROOM_SCALE maps them onto the bigger screen square.
-export const ROOM = { x: 334, y: 48, size: 612 };
+// Juri-bayangan fix 1 + Vonis-2 perintah 6: the room is the product,
+// so it owns the frame. 620px of the 1280 width (height-bound: HUD
+// above, inventory below), side panels trimmed to pay for it.
+// Interior stays 552 room-space units; ROOM_SCALE maps them onto the
+// bigger screen square.
+export const ROOM = { x: 330, y: 44, size: 620 };
 export const ROOM_CENTER = { x: ROOM.x + ROOM.size / 2, y: ROOM.y + ROOM.size / 2 };
 export const ROOM_UNITS = 552;
 export const ROOM_SCALE = ROOM.size / ROOM_UNITS;
