@@ -6,7 +6,8 @@
 import { DIAL_SYMBOLS, SYMBOL_NAMES, routeTurns } from './seed.js';
 import { pumpPips } from './state.js';
 
-export const DIAL_PANEL = { x: 330, y: 64, w: 530, h: 540 };
+// Vonis-3 mikro 2: dial modal shrunk so the turned room shows around it.
+export const DIAL_PANEL = { x: 345, y: 70, w: 500, h: 520 };
 export const KEYPAD_PANEL = { x: 410, y: 118, w: 460, h: 480 };
 // The scale panel is the two-decision panel: dump the sand or keep its
 // cushion, arm the notch, then route the oil.
@@ -16,7 +17,7 @@ export function dialSymbolButtons() {
   return DIAL_SYMBOLS.map((symbol, i) => ({
     id: `dial:${symbol}`,
     symbol,
-    rect: { x: DIAL_PANEL.x + 292 + (i % 2) * 122, y: DIAL_PANEL.y + 168 + Math.floor(i / 2) * 122, w: 112, h: 112 },
+    rect: { x: DIAL_PANEL.x + 272 + (i % 2) * 116, y: DIAL_PANEL.y + 168 + Math.floor(i / 2) * 116, w: 106, h: 106 },
   }));
 }
 
@@ -157,7 +158,7 @@ export function roundRect(ctx, x, y, w, h, r) {
 // in the tilted room beside it, inventory along the bottom.
 export function drawDialPanel(ctx, state, view) {
   const p = DIAL_PANEL;
-  panelShell(ctx, p, 'LOCK 1 · SYMBOL DIAL', 'Turn the dial in the star chart\'s order.', view.shakeX);
+  panelShell(ctx, p, 'LOCK 1 · SYMBOL DIAL', state.flags.safeOpen ? 'Open — the crank was the treasure.' : 'Turn the dial in the star chart\'s order.', view.shakeX);
   ctx.save();
   ctx.translate(view.shakeX, 0);
   // star-chart strip: the clue, on the panel it unlocks
@@ -216,25 +217,25 @@ export function drawDialPanel(ctx, state, view) {
   // dial — lock 4 previewed on lock 1's panel, digits legible, no
   // dead dark corner left in the modal.
   {
-    const kx = p.x + 292; const ky = p.y + 416; const kw = 234; const kh = 88;
+    const kx = p.x + 272; const ky = p.y + 404; const kw = 214; const kh = 88;
     ctx.fillStyle = '#0b222a';
     ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 2.4;
     roundRect(ctx, kx, ky, kw, kh, 12); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#e9c46a'; ctx.font = 'bold 15px Georgia, serif'; ctx.textAlign = 'left';
-    ctx.fillText('KEYPAD · LOCK 4', kx + 12, ky + 22);
+    ctx.fillStyle = '#e9c46a'; ctx.font = 'bold 13.5px Georgia, serif'; ctx.textAlign = 'left';
+    ctx.fillText('KEYPAD · LOCK 4', kx + 10, ky + 22);
     ctx.fillStyle = '#07181e';
-    roundRect(ctx, kx + 150, ky + 7, 72, 22, 6); ctx.fill();
+    roundRect(ctx, kx + 140, ky + 7, 62, 22, 6); ctx.fill();
     ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 15px "Courier New", monospace'; ctx.textAlign = 'center';
-    ctx.fillText(state.flags.keypadOk ? 'OPEN' : '· · · ·', kx + 186, ky + 23);
+    ctx.fillText(state.flags.keypadOk ? 'OPEN' : '· · · ·', kx + 171, ky + 23);
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⏎'];
     keys.forEach((key, i) => {
-      const cellX = kx + 10 + (i % 6) * 36;
+      const cellX = kx + 8 + (i % 6) * 33;
       const cellY = ky + 36 + Math.floor(i / 6) * 26;
       ctx.fillStyle = key === '⏎' ? '#1d5c43' : '#1d4a56';
       ctx.strokeStyle = '#c9973f'; ctx.lineWidth = 1.4;
-      roundRect(ctx, cellX, cellY, 32, 22, 5); ctx.fill(); ctx.stroke();
+      roundRect(ctx, cellX, cellY, 30, 22, 5); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 15px Georgia, serif'; ctx.textAlign = 'center';
-      ctx.fillText(key, cellX + 16, cellY + 16);
+      ctx.fillText(key, cellX + 15, cellY + 16);
     });
   }
   for (const btn of dialSymbolButtons()) {
@@ -243,9 +244,9 @@ export function drawDialPanel(ctx, state, view) {
     ctx.strokeStyle = hot ? '#ffe9a8' : '#c9973f';
     ctx.lineWidth = hot ? 3.6 : 2.4;
     roundRect(ctx, btn.rect.x, btn.rect.y, btn.rect.w, btn.rect.h, 16); ctx.fill(); ctx.stroke();
-    drawDialSymbol(ctx, btn.symbol, btn.rect.x + 56, btn.rect.y + 46, 62, '#e9c46a');
+    drawDialSymbol(ctx, btn.symbol, btn.rect.x + btn.rect.w / 2, btn.rect.y + 44, 62, '#e9c46a');
     ctx.fillStyle = '#f4ead5'; ctx.font = 'bold 18px Georgia, serif'; ctx.textAlign = 'center';
-    ctx.fillText(SYMBOL_NAMES[btn.symbol], btn.rect.x + 56, btn.rect.y + 96);
+    ctx.fillText(SYMBOL_NAMES[btn.symbol], btn.rect.x + btn.rect.w / 2, btn.rect.y + 92);
   }
   ctx.restore();
 }

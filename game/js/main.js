@@ -151,17 +151,24 @@ function stageShot(shot) {
   startRun(shot === '3' ? 18437 : 19012, 3);
   const f = state.flags;
   if (shot === '2') {
-    // JURI FIX 2 — THE BRIEF CLOSEUP: symbol dial huge, star-chart
-    // clue strip on the panel and big in the log, keypad standing in
-    // the room beside the panel, inventory along the bottom. Honest
-    // lock-1 state: chart read, two symbols turned, safe still shut.
-    f.clueSeen = true;
+    // Vonis-3 mikro 2 — THE RETURN VISIT: dial closeup revisited after
+    // the drawer turn, so inventory is filled, ROTATE is live (crank
+    // installed), locks 1-2 ticked, room standing on its side wall
+    // behind the shrunk modal. Honest reachable state: clicking the
+    // open safe reopens this panel with the spent order in its slots.
+    Object.assign(depthFlags(state), { seal: 'iron', tool: 'key-net', toolUsed: true, toolArmed: true });
+    f.clueSeen = true; f.safeOpen = true; f.crankInstalled = true;
+    f.drawerOpen = true; f.tokenTaken = true; f.noteTaken = true;
+    addItem(state, 'crank-handle'); addItem(state, 'iron-token'); addItem(state, 'wren-note');
+    view.chestSlide = 1;
     view.panel = 'dial';
-    view.dialEntry = state.config.symbolOrder.slice(0, 2);
+    view.dialEntry = [...state.config.symbolOrder];
     view.dialAngle = 1.8; view.dialAngleTo = 1.8;
     view.freezePhysics = true;
-    state.wrenOil = 7;
-    state.message = 'The star chart, in plain sight. Turn the dial in its order.';
+    state.orientation = 1; state.rotations = 1; state.wrenOil = 7;
+    state.sandSide = 1; state.lastTurnDir = 1;
+    view.angle = Math.PI / 2; view.angleFrom = view.angle; view.angleTo = view.angle;
+    state.message = 'Back at the open safe — dial spent, crank won. The scale is next.';
   } else if (shot === '1') {
     Object.assign(depthFlags(state), { seal: 'iron', tool: 'key-net', toolUsed: true, toolArmed: true });
     f.clueSeen = true; f.safeOpen = true; f.crankInstalled = true;
@@ -197,7 +204,7 @@ function stageShot(shot) {
       view.freezeAngle = true;
       view.angleStart = performance.now() - 620;
       view.keyEntity = { x: 690, y: 345, vy: 0, ledge: true };
-      view.keyScale = 1.02; // cover: key hero, but the room stays visible
+      view.keyScale = 0.74; // Vonis-3: key smaller, tilted room speaks
       view.juiceWord = 'CAUGHT!';
       view.juiceX = 438; view.juiceY = 176; // clear of banner + labels
       view.lampSwing = 0.8;
@@ -310,7 +317,7 @@ function doRotate(direction) {
     view.keyEntity = state.flags.keyCaught
       ? { x: 690, y: 345, vy: 0, ledge: true }
       : { x: keySpotPoint(state.config.keySpot).screenX, y: ROOM.y + 84, vy: 60, ledge: true };
-    if (state.flags.keyCaught) view.keyScale = 1.02;
+    if (state.flags.keyCaught) view.keyScale = 0.74; // Vonis-3 mikro 1
   }
   say(result.message);
 }
@@ -397,6 +404,7 @@ function onAction(id) {
     return;
   }
   if (id.startsWith('dial:')) {
+    if (state.flags.safeOpen) { say('Already open — the dial keeps its spent order.'); sfx.playClick(); return; }
     const symbol = id.slice(5);
     if (view.dialEntry.length >= 4) return;
     view.dialEntry.push(symbol);
@@ -519,8 +527,14 @@ function onAction(id) {
     return;
   }
   if (id === 'safe') {
-    if (f.safeOpen) { say('The safe stands open. The crank was the treasure.'); sfx.playClick(); }
-    else { view.panel = 'dial'; view.dialEntry = []; sfx.playClick(); }
+    if (f.safeOpen) {
+      // Vonis-3: the open safe reopens its dial as a kept record —
+      // spent order in the slots, crank already won, nothing to redo.
+      view.panel = 'dial';
+      view.dialEntry = [...state.config.symbolOrder];
+      say('The safe stands open. The crank was the treasure.');
+      sfx.playClick();
+    } else { view.panel = 'dial'; view.dialEntry = []; sfx.playClick(); }
     return;
   }
   if (id === 'crank') {

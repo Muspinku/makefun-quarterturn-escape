@@ -510,7 +510,7 @@ function drawRightPanel(ctx, state, view, meta) {
     ctx.fill(); ctx.stroke();
     ctx.textAlign = 'center';
     ctx.fillStyle = d.knocked ? '#c9f5d8' : open ? '#ffe9a8' : '#6d8a91';
-    ctx.font = 'bold 19px Georgia, serif';
+    ctx.font = open && !d.knocked ? 'bold 16.5px Georgia, serif' : 'bold 19px Georgia, serif';
     ctx.fillText(d.knocked ? '✓ SHE ANSWERED +2' : open ? 'KNOCK — WREN ANSWERS +2' : 'KNOCK AT THE DRAWER', btn.rect.x + btn.rect.w / 2, btn.rect.y + 35);
     ctx.textAlign = 'left';
   }
@@ -766,9 +766,12 @@ function drawSandTank(ctx, state, view) {
     ctx.arc(heapCx - 11 + ((i * 7) % 23), t.y + t.h - 28 - ((i * 5) % 14), 1.6, 0, Math.PI * 2);
     ctx.fill();
   }
+  // Vonis-3 mikro 1: once the net has caught the key, the sand price
+  // is spent news — its label retires so the tilted room, not a pill
+  // stack, carries the cover. CAUGHT MID-FALL already says the price.
   uprightLabel(ctx, view, t.x + t.w / 2, t.y + t.h - 8,
     state.flags.keyCaught ? 'SAND · KEY CAUGHT' : state.sandSide === 0 ? 'SAND · DUMP?' : sandCushioned(state) ? 'SAND · LEAP −1' : 'SAND · LEAP −2',
-    { size: 14, color: sandCushioned(state) ? '#9fe8b8' : '#ffb27a' });
+    { size: 14, color: sandCushioned(state) ? '#9fe8b8' : '#ffb27a', minor: state.flags.keyCaught });
 }
 
 function drawPorthole(ctx, state, view) {
@@ -799,7 +802,9 @@ function drawPorthole(ctx, state, view) {
   // readable on every wall — the price tag never hangs upside-down.
   ctx.translate(cx, cy);
   ctx.rotate(-view.angle);
-  if (state.flags.escaped) ctx.scale(1.24, 1.24); // she leans to the glass
+  // Vonis-3 mikro 3: escaped, she truly fills the porthole (1.55x),
+  // shifted so laughing face AND lamp both stay inside the glass.
+  if (state.flags.escaped) { ctx.translate(-13, 4); ctx.scale(1.55, 1.55); }
   ctx.translate(-cx, -cy);
   if (oil > 0) {
     const glow = ctx.createRadialGradient(lampX, lampY, 2, lampX, lampY, 34 + oil * 11);
@@ -912,6 +917,13 @@ function drawPorthole(ctx, state, view) {
     ctx.quadraticCurveTo(lampX + 4.5, lampY + 4, lampX, lampY + 9);
     ctx.quadraticCurveTo(lampX - 4.5, lampY + 4, lampX, lampY - 6 - oil);
     ctx.fill();
+  }
+  if (state.flags.escaped) {
+    // her paid-back pips, worn right under her laughing face
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i < oil ? '#ffe9a8' : 'rgba(51,85,95,0.9)';
+      ctx.beginPath(); ctx.arc(cx - 20 + i * 8, cy + 30, 3.4, 0, Math.PI * 2); ctx.fill();
+    }
   }
   ctx.restore();
   ctx.strokeStyle = BRASS; ctx.lineWidth = 10;
@@ -1301,11 +1313,20 @@ function drawScale(ctx, state, view) {
     ctx.beginPath(); ctx.moveTo(cageX + i * 14, cageY - 20); ctx.lineTo(cageX + i * 14, cageY + 20); ctx.stroke();
   }
   if (!state.flags.lensTaken) drawItemIcon(ctx, 'brass-lens', cageX, cageY, 34);
-  uprightLabel(ctx, view, cx, s.y - 6,
-    state.flags.scaleOpen
-      ? (state.flags.oilRoute === 'pump' ? 'SCALE · PUMPED TO WREN' : 'SCALE · OIL KEPT')
-      : 'SCALE · ROUTE THE OIL',
-    { size: 12, color: state.flags.oilRoute === 'keep' ? '#ffb27a' : INK });
+  // Vonis-3 mikro 1+3: post-catch the ROUTE label retires (OBJECTIVE
+  // already says "Weigh. Route the oil."); escaped, the pumped label
+  // moves screen-right, clear of the NEXT RUN button it sat under.
+  if (state.flags.escaped) {
+    uprightLabel(ctx, view, 858, 642,
+      state.flags.oilRoute === 'pump' ? 'SCALE · PUMPED TO WREN' : 'SCALE · OIL KEPT',
+      { size: 12, color: state.flags.oilRoute === 'keep' ? '#ffb27a' : INK, screen: true });
+  } else {
+    uprightLabel(ctx, view, cx, s.y - 6,
+      state.flags.scaleOpen
+        ? (state.flags.oilRoute === 'pump' ? 'SCALE · PUMPED TO WREN' : 'SCALE · OIL KEPT')
+        : 'SCALE · ROUTE THE OIL',
+      { size: 12, color: state.flags.oilRoute === 'keep' ? '#ffb27a' : INK, minor: state.flags.keyCaught && !state.flags.scaleOpen });
+  }
 }
 
 function drawVault(ctx, state, view, meta) {
@@ -1544,8 +1565,12 @@ function drawVault(ctx, state, view, meta) {
   // written under it. The leap that never had to happen, in one frame.
   if (state.flags.keyCaught && view.keyEntity) {
     const k = view.keyEntity;
+    // Vonis-3 mikro 1: key, streaks, halo and hammock shrink together
+    // (keyScale 0.74) so the diagonal room speaks, not the key.
+    const ks = view.keyScale || 1;
     const pulse = 0.8 + Math.sin(view.time * 0.006) * 0.2;
-    for (const [dx, len, w] of [[-68, 128, 9], [-36, 172, 12], [0, 196, 14], [36, 172, 12], [68, 128, 9]]) {
+    for (const [dx0, len0, w] of [[-68, 128, 9], [-36, 172, 12], [0, 196, 14], [36, 172, 12], [68, 128, 9]]) {
+      const dx = dx0 * ks; const len = len0 * ks;
       const topY = Math.max(ROOM.y + 8, k.y - 40 - len);
       const botY = k.y - 34;
       ctx.fillStyle = `rgba(255,233,168,${0.92 * pulse})`;
@@ -1556,32 +1581,33 @@ function drawVault(ctx, state, view, meta) {
       ctx.lineTo(k.x + dx - w / 2, botY);
       ctx.closePath(); ctx.fill();
     }
-    const halo = ctx.createRadialGradient(k.x, k.y, 6, k.x, k.y, 116);
+    const halo = ctx.createRadialGradient(k.x, k.y, 6, k.x, k.y, 116 * ks);
     halo.addColorStop(0, `rgba(255,240,196,${0.55 * pulse})`);
     halo.addColorStop(1, 'rgba(255,217,138,0)');
     ctx.fillStyle = halo;
-    ctx.beginPath(); ctx.arc(k.x, k.y, 116, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(k.x, k.y, 116 * ks, 0, Math.PI * 2); ctx.fill();
     // hammock: two anchor ropes, sagging rim, diamond mesh
+    const hw = 104 * ks; // hammock half-width, scaled with the key
     ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 3.4;
     ctx.beginPath();
-    ctx.moveTo(k.x - 132, k.y - 58); ctx.lineTo(k.x - 104, k.y + 34);
-    ctx.moveTo(k.x + 132, k.y - 58); ctx.lineTo(k.x + 104, k.y + 34);
+    ctx.moveTo(k.x - 132 * ks, k.y - 58 * ks); ctx.lineTo(k.x - hw, k.y + 34 * ks);
+    ctx.moveTo(k.x + 132 * ks, k.y - 58 * ks); ctx.lineTo(k.x + hw, k.y + 34 * ks);
     ctx.stroke();
     ctx.fillStyle = GOLD;
-    for (const ax of [k.x - 132, k.x + 132]) { ctx.beginPath(); ctx.arc(ax, k.y - 58, 6, 0, Math.PI * 2); ctx.fill(); }
+    for (const ax of [k.x - 132 * ks, k.x + 132 * ks]) { ctx.beginPath(); ctx.arc(ax, k.y - 58 * ks, 6, 0, Math.PI * 2); ctx.fill(); }
     ctx.strokeStyle = 'rgba(159,232,184,0.95)'; ctx.lineWidth = 2.8;
     for (let i = 0; i <= 6; i++) {
       const t = i / 6;
-      const mx = k.x - 104 + t * 208;
-      const sag = Math.sin(t * Math.PI) * 30;
+      const mx = k.x - hw + t * 2 * hw;
+      const sag = Math.sin(t * Math.PI) * 30 * ks;
       ctx.beginPath();
-      ctx.moveTo(mx, k.y + 34 + sag * 0.25);
-      ctx.quadraticCurveTo(k.x, k.y + 96, k.x + 104 - t * 208, k.y + 34 + sag * 0.25);
+      ctx.moveTo(mx, k.y + 34 * ks + sag * 0.25);
+      ctx.quadraticCurveTo(k.x, k.y + 96 * ks, k.x + hw - t * 2 * hw, k.y + 34 * ks + sag * 0.25);
       ctx.stroke();
     }
     for (let i = 0; i < 5; i++) {
-      const yy = k.y + 44 + i * 11;
-      const half = 104 - i * 13;
+      const yy = k.y + (44 + i * 11) * ks;
+      const half = hw - i * 13 * ks;
       ctx.beginPath();
       ctx.moveTo(k.x - half, yy - 8);
       ctx.quadraticCurveTo(k.x, yy + 16, k.x + half, yy - 8);
@@ -1602,10 +1628,10 @@ function drawVault(ctx, state, view, meta) {
     const labelX = Math.min(ROOM.x + ROOM.size - labelW / 2 - 6, Math.max(ROOM.x + labelW / 2 + 6, k.x + 44));
     ctx.fillStyle = 'rgba(7,24,30,0.88)';
     ctx.strokeStyle = '#9fe8b8'; ctx.lineWidth = 2.2;
-    roundRect(ctx, labelX - labelW / 2, k.y + 104, labelW, 32, 10);
+    roundRect(ctx, labelX - labelW / 2, k.y + 104 * ks, labelW, 32, 10);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#c9f5d8';
-    ctx.fillText(netLabel, labelX, k.y + 125);
+    ctx.fillText(netLabel, labelX, k.y + 104 * ks + 21);
     ctx.textAlign = 'left';
   }
   ctx.restore();
